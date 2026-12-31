@@ -11,7 +11,7 @@ const STEPS = [
   { text: 'Hàng đã lên kệ! Bấm "Giá bán" để xem và chỉnh giá.', target: '[data-open="gia"]',
     done: (g) => g.panel && g.tab === 'gia' },
   { text: 'Đặt giá xong thì bấm "Mở cửa" để đón khách.', target: '#mo', done: (g) => g.open },
-  { text: 'Khi khách ra quầy: lấy tiền khách đưa trừ tổng tiền, bấm các tờ tiền cho đủ rồi bấm "Đưa tiền thối".',
+  { text: 'Khi khách ra quầy: tiền thối đã được tính sẵn, bạn chỉ cần bấm "Đưa tiền thối".',
     target: '#thoi', done: (g) => g.state.stats.served > 0 || g.state.day > 1 },
   { text: 'Giỏi lắm! Bấm "Đóng cửa" để xem tổng kết, rồi "Sang ngày mới".', target: '#mo, #sang-ngay',
     done: (g) => g.state.day > 1 },

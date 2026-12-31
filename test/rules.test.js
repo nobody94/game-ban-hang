@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BIG_PRICES, buyBig, buyExpand, buyExtraShelf, setExtraShelf, migrate, capacityOf, shelfMax, toggleSale, onSale, eventFor, customerGap, deposit, withdraw, interestDue, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue, buyRegister, REGISTER_PRICE,
+  BIG_PRICES, buyBig, buyExpand, buyShelf, buyStore, stowExtra, atDoor, inStore, putAway, isUnlocked, migrate, capacityOf, shelfMax, toggleSale, onSale, eventFor, customerGap, deposit, withdraw, interestDue, lockedTotal, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue,
   CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, START_MONEY, SUPPLIERS,
   STAFF, hire, fire, AREAS, areaOf, shelveArea, waiting, SHELF_MAX, boxedKeys, inBoxes, onShelf, shelve, buyFreezer, newGame, nextDay, placeOrder, quote, stockOf, takeStock, tick, unitPrice, used,
 } from '../src/rules.js';
@@ -15,7 +15,7 @@ test('nơi xa rẻ hơn nhưng phí ship cao hơn', () => {
   assert.equal(unitPrice('dauNgo', 'gao'), 18000);
   assert.equal(unitPrice('cho', 'gao'), 15300);
   assert.equal(unitPrice('khoTong', 'gao'), 12600);
-  assert.deepEqual(quote('khoTong', { gao: 10 }), { goods: 126000, ship: 80000, total: 206000 });
+  assert.deepEqual(quote('khoTong', { gao: 10 }), { goods: 126000, ship: 40000, total: 166000 });
 });
 
 test('đơn nhỏ mua gần lợi hơn, đơn lớn mua xa lợi hơn', () => {
@@ -26,7 +26,7 @@ test('đơn nhỏ mua gần lợi hơn, đơn lớn mua xa lợi hơn', () => {
 test('đặt hàng trừ tiền ngay, đầu ngõ giao sau 60 giây', () => {
   const s = newGame();
   assert.equal(placeOrder(s, 'dauNgo', { mi: 10 }).ok, true);
-  assert.equal(s.money, START_MONEY - 45000);
+  assert.equal(s.money, START_MONEY - 40000); // đầu ngõ miễn phí ship
   tick(s, 59);
   assert.equal(stockOf(s, 'mi'), 0);
   tick(s, 1);
@@ -64,8 +64,9 @@ test('đơn sai thì bị từ chối và không mất tiền', () => {
   assert.equal(placeOrder(s, 'dauNgo', { mi: 0 }).ok, false);
   assert.equal(placeOrder(s, 'dauNgo', { mi: 1.5 }).ok, false);
   assert.equal(placeOrder(s, 'dauNgo', {}).ok, false);
+  s.money = 100_000;
   assert.match(placeOrder(s, 'khoTong', { gao: 100 }).error, /Không đủ tiền/);
-  assert.equal(s.money, START_MONEY);
+  assert.equal(s.money, 100_000);
   assert.equal(s.orders.length, 0);
 });
 
@@ -198,12 +199,10 @@ test('đóng thiếu tiền thuê thì ghi nợ và mất uy tín', () => {
   assert.equal(s.money, 1_000_000 - (RENT * 2 - 10000));
 });
 
-test('mua máy tính tiền tự động một lần', () => {
-  const s = newGame();
-  assert.equal(buyRegister(s).ok, true);
-  assert.equal(s.register, true);
-  assert.equal(s.money, START_MONEY - REGISTER_PRICE);
-  assert.equal(buyRegister(s).ok, false);
+test('bản lưu cũ đã mua máy tính tiền thì được trả lại tiền', () => {
+  const s = migrate({ ...newGame(), register: true });
+  assert.equal(s.money, START_MONEY + 300_000);
+  assert.equal('register' in s, false);
 });
 
 test('đạt mục nào được thưởng mục đó', () => {
@@ -225,28 +224,87 @@ test('mỗi kệ, tủ nâng cấp riêng', () => {
   assert.equal(buyBig(s, 'dong').ok, false);
   assert.equal(shelfMax(s, 'sua'), 30);
   assert.equal(shelfMax(s, 'mi'), SHELF_MAX);
-  assert.equal(capacityOf(s, 'mat'), 90);
+  assert.equal(capacityOf(s, 'mat'), CAPACITY.mat);
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho);
   assert.equal(s.money, 3_000_000 - BIG_PRICES.mat);
 });
 
-test('kệ phụ bày thêm món đã chọn, mở rộng tiệm mới đặt được nhiều kệ', () => {
+test('món mở khóa sau phải mua đúng kệ mới bày được', () => {
   const s = newGame();
   s.money = 5_000_000;
-  assert.equal(buyExtraShelf(s).ok, true);
-  assert.equal(buyExtraShelf(s).ok, false);
-  assert.equal(setExtraShelf(s, 0, 'sua').ok, false);
-  assert.equal(setExtraShelf(s, 0, 'mi').ok, true);
-  assert.equal(shelfMax(s, 'mi'), 40);
-  placeOrder(s, 'dauNgo', { mi: 45 });
-  tick(s, 60);
-  assert.equal(shelve(s, 'mi'), 40);
-  setExtraShelf(s, 0, null);
-  assert.equal(onShelf(s, 'mi'), SHELF_MAX);
-  assert.equal(inBoxes(s, 'mi'), 25);
+  s.reputation = 30;
+  assert.equal(isUnlocked(s, 'keo'), false);
+  assert.equal(buyBig(s, 'ngot').ok, false);
+  assert.equal(buyShelf(s, 'ngot').ok, true);
+  assert.equal(isUnlocked(s, 'keo'), true);
+  assert.equal(shelfMax(s, 'keo'), SHELF_MAX);
+  assert.equal(shelfMax(s, 'dauGoi'), 0);
+  assert.equal(buyShelf(s, 'tam').ok, false);
   assert.equal(buyExpand(s).ok, true);
-  assert.equal(buyExtraShelf(s).ok, true);
+  assert.equal(buyShelf(s, 'tam').ok, true);
+  assert.equal(buyShelf(s, 'tam').ok, false);
+  assert.equal(buyBig(s, 'tam').ok, true);
+  assert.equal(shelfMax(s, 'dauGoi'), 30);
+  assert.equal(shelfMax(s, 'keo'), SHELF_MAX);
+});
+
+test('bản lưu cũ đổi kệ phụ thành kệ mới', () => {
+  const s = migrate({ ...newGame(), money: 0, extra: ['mi', null], big: { doDung: true }, shelf: { dauGoi: 5 } });
+  assert.deepEqual(s.extra, ['ngot', 'tam']);
+  assert.equal(s.money, 300_000);
+  assert.equal(s.shelf.dauGoi, 5);
+  assert.equal(migrate({ ...newGame(), shelf: { dauGoi: 5 } }).shelf.dauGoi, 0);
+});
+
+test('nâng cấp kho chung thêm chỗ chứa, cộng dồn với mở rộng tiệm', () => {
+  const s = newGame();
+  s.money = 3_000_000;
+  assert.equal(buyStore(s).ok, true);
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 100);
+  buyExpand(s);
+  assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 200);
+  assert.equal(capacityOf(s, 'mat'), CAPACITY.mat + 30);
+  assert.equal(capacityOf(s, 'dong'), CAPACITY.dong + 15);
+  assert.equal(buyStore(s).ok, true);
+  s.money = 2_000_000;
+  assert.equal(buyStore(s).ok, true);
+  assert.equal(buyStore(s).ok, false);
+  assert.equal(capacityOf(s, 'mat'), CAPACITY.mat + 90);
+});
+
+test('hàng đã bày lên kệ không chiếm chỗ trong kho', () => {
+  const s = newGame();
+  assert.equal(placeOrder(s, 'dauNgo', { mi: CAPACITY.kho }).ok, true);
+  assert.equal(placeOrder(s, 'dauNgo', { gao: 1 }).ok, false);
+  tick(s, 60);
+  shelve(s, 'mi');
+  assert.equal(used(s, 'kho'), CAPACITY.kho - SHELF_MAX);
+  assert.equal(placeOrder(s, 'dauNgo', { gao: SHELF_MAX }).ok, true);
+});
+
+test('hàng mới về chờ chọn lên kệ hay cất vào kho', () => {
+  const s = newGame();
+  placeOrder(s, 'dauNgo', { mi: 30, gao: 5 });
+  tick(s, 60);
+  assert.equal(atDoor(s, 'mi'), 30);
+  assert.equal(inStore(s, 'mi'), 0);
+  shelve(s, 'mi');
+  assert.equal(atDoor(s, 'mi'), 10);
+  putAway(s, 'mi');
+  assert.equal(atDoor(s, 'mi'), 0);
+  assert.equal(inStore(s, 'mi'), 10);
+  assert.equal(atDoor(s, 'gao'), 5);
+});
+
+test('nhân viên xếp kệ cất hàng dư vào kho khi kệ đầy', () => {
+  const s = newGame();
+  placeOrder(s, 'dauNgo', { mi: 30, gao: 5 });
+  tick(s, 60);
+  assert.equal(stowExtra(s), false);
+  shelve(s, 'mi');
+  assert.equal(stowExtra(s), true);
+  assert.equal(inStore(s, 'mi'), 30 - SHELF_MAX);
+  assert.equal(atDoor(s, 'gao'), 5);
 });
 
 test('bản lưu cũ có kệ lớn thì mọi kệ đều lớn', () => {
@@ -280,21 +338,28 @@ test('uy tín cao thì khách vào dày hơn', () => {
   assert.equal(customerGap(500), 1);
 });
 
-test('gửi, rút và nhận lãi ngân hàng', () => {
+test('tiền gửi đủ 3 ngày mới rút được, lãi cộng mỗi ngày', () => {
   const s = newGame();
-  assert.equal(deposit(s, START_MONEY + 1).ok, false);
+  s.money = 5_000_000;
+  assert.equal(deposit(s, 6_000_000).ok, false);
   assert.equal(deposit(s, -5).ok, false);
   assert.equal(deposit(s, 500_000).ok, true);
-  assert.equal(withdraw(s, 600_000).ok, false);
-  assert.equal(nextDay(s).interest, 5000);
-  assert.equal(s.bank, 505_000);
-  s.bank = 1e9;
+  assert.equal(interestDue(s), 10_000);
+  nextDay(s);
+  nextDay(s);
+  assert.equal(withdraw(s, 1).ok, false);
+  assert.deepEqual(nextDay(s).matured, { amount: 500_000, interest: 30_000 });
+  assert.equal(s.bank, 530_000);
+  nextDay(s);
+  assert.equal(s.bank, 540_600);
+  assert.equal(withdraw(s, 540_600).ok, true);
+  s.deposits = [{ amount: 1e9, interest: 0, left: 3 }, { amount: 1e9, interest: 0, left: 3 }];
   assert.equal(interestDue(s), BANK_MAX_INTEREST);
 });
 
 test('thiếu tiền mặt thì tiền thuê lấy từ ngân hàng', () => {
   const s = newGame();
-  deposit(s, START_MONEY);
+  Object.assign(s, { money: 0, bank: START_MONEY });
   assert.deepEqual(nextDay(s).rent, { paid: RENT, debt: 0 });
   assert.equal(s.money, 0);
 });

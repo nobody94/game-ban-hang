@@ -258,23 +258,16 @@ for (const [g, kind] of [[coolerA, 'sua'], [coolerB, 'nuoc']]) {
   coolerDoor(g);
 }
 
-const household = group(-5.5, 0, -1.6, Math.PI / 2);
-shelf(household, 3.6, [
-  [goods.bao('#3a78c2'), goods.bao('#e8b62c')],
-  [goods.chai('#7b4fb0'), goods.chai('#2f9c95'), goods.hop('#e8e8ee', 0.12, 0.34, 0.1)],
-  [goods.cuon('#f7f5ef'), goods.chai('#e27aa0')],
-], [['botGiat', 'botGiat'], ['suaTam', 'dauGoi', 'kemDanhRang'], ['giayVeSinh', 'dauGoi']]);
-
-const food = group(-1.7, 0, 0.9, Math.PI / 2);
+const food = group(-5.5, 0, -1.6, Math.PI / 2);
 shelf(food, 3.4, [
-  [goods.bao('#eae3d2'), goods.chai('#8a4a1f'), goods.chai('#e8b62c')],
-  [goods.hop('#d9432f', 0.24, 0.18, 0.22), goods.hop('#f0a03a', 0.24, 0.18, 0.22), goods.hop('#3c8a52')],
-  [goods.hop('#e8552f', 0.24, 0.28, 0.08), goods.hop('#f2c230', 0.24, 0.28, 0.08), goods.hop('#7a4b2a', 0.22, 0.2, 0.16)],
-], [['gao', 'nuocMam', 'dauAn'], ['mi', 'mi', 'tra'], ['bimBim', 'keo', 'banh']]);
+  [goods.bao('#eae3d2'), goods.chai('#8a4a1f')],
+  [goods.hop('#d9432f', 0.24, 0.18, 0.22), goods.hop('#f0a03a', 0.24, 0.18, 0.22), goods.hop('#3c8a52', 0.24, 0.18, 0.22)],
+  [goods.hop('#7a4b2a', 0.22, 0.2, 0.16), goods.hop('#c98a3a', 0.22, 0.2, 0.16), goods.hop('#7a4b2a', 0.22, 0.2, 0.16)],
+], [['gao', 'nuocMam'], ['mi', 'mi', 'mi'], ['banh', 'banh', 'banh']]);
 
 const veg = group(-3.9, 0, 3.7);
 vegStand(veg);
-for (const [node, area] of [[veg, 'rau'], [freezerGroup, 'dong'], [coolerA, 'mat'], [coolerB, 'mat'], [household, 'doDung'], [food, 'ke']]) {
+for (const [node, area] of [[veg, 'rau'], [freezerGroup, 'dong'], [coolerA, 'mat'], [coolerB, 'mat'], [food, 'ke']]) {
   node.userData.area = area;
 }
 
@@ -295,31 +288,31 @@ for (let i = 1; i < 16; i++) box(annex, 3, 0.004, 0.025, '#a97a45', 7.5, 0.002, 
 box(annex, 3, 4.6, 0.3, '#ecd9ae', 7.5, 2.0, -5.15);
 box(annex, 3, 0.22, 0.05, '#9a7448', 7.5, 0.11, -4.98);
 
-// ---- Kệ phụ, người chơi chọn món bày ----
-const EXTRA_SPOTS = [[4.3, 4.1], [7.6, -2.9], [7.6, 0.9]];
+// ---- Kệ mới mua thêm ----
+// Kệ mới nằm ngang, xếp thành một hàng dọc mép phải, bắt đầu từ góc tường phía sau.
+// Chưa mở rộng thì chỉ có một kệ, đặt ở mép phải của phòng chính.
+const extraSpots = (wide) => (wide ? [[7.75, -4.55], [7.75, -2.35], [7.75, -0.15]] : [[4.7, -1.8]]);
 const EXTRA_LOOKS = {
-  rau: goods.goi('#6fae4a'), traiCay: goods.goi('#d9432f'), gao: goods.bao('#eae3d2'),
-  nuocMam: goods.chai('#8a4a1f'), dauAn: goods.chai('#e8b62c'), mi: goods.hop('#d9432f', 0.24, 0.18, 0.22),
-  banh: goods.hop('#7a4b2a', 0.22, 0.2, 0.16), keo: goods.hop('#f2c230', 0.24, 0.28, 0.08),
+  dauAn: goods.chai('#e8b62c'), keo: goods.hop('#f2c230', 0.24, 0.28, 0.08),
   bimBim: goods.hop('#e8552f', 0.24, 0.28, 0.08), tra: goods.hop('#3c8a52'), dauGoi: goods.chai('#7b4fb0'),
   suaTam: goods.chai('#2f9c95'), kemDanhRang: goods.hop('#e8e8ee', 0.12, 0.34, 0.1),
   botGiat: goods.bao('#3a78c2'), giayVeSinh: goods.cuon('#f7f5ef'),
 };
-function buildExtra(goodKey, [x, z]) {
+function buildExtra(keys, [x, z]) {
   const g = group(x, 0, z);
   box(g, 2.4, 1.9, 0.06, '#8d7a5c', 0, 0.95, -0.36);
   for (const sx of [-1.2, 1.2]) box(g, 0.08, 1.95, 0.8, '#6f7a5a', sx, 0.975, 0);
-  const items = [];
+  const items = Object.fromEntries(keys.map((key) => [key, []]));
   for (let level = 0; level < 3; level++) {
     const y = 0.14 + level * 0.6;
     box(g, 2.4, 0.07, 0.78, '#cbb592', 0, y, 0);
     box(g, 2.4, 0.09, 0.03, '#4f6b45', 0, y, 0.4);
-    if (!goodKey) continue;
     for (const dz of [-0.14, 0.18]) {
       for (let k = 0; k < 6; k++) {
         const item = group(0, 0, 0, 0, g);
-        EXTRA_LOOKS[goodKey](item, -0.95 + k * 0.38, y + 0.035, dz);
-        items.push(item);
+        const key = keys[Math.floor((k * keys.length) / 6)];
+        EXTRA_LOOKS[key](item, -0.95 + k * 0.38, y + 0.035, dz);
+        items[key].push(item);
       }
     }
   }
@@ -328,12 +321,14 @@ function buildExtra(goodKey, [x, z]) {
 
 // ---- Tông màu ----
 // Tách vật liệu riêng cho phòng và đồ đạc để đổi màu mà không đụng tới quần áo nhân vật
-const tinted = Object.fromEntries(['main', 'side', 'body', 'panel', 'wallA', 'wallB']
+const tinted = Object.fromEntries(['main', 'side', 'body', 'panel', 'wallA', 'wallB', 'floor', 'plank']
   .map((role) => [role, mat(THEMES.la[role]).clone()]));
-scene.traverse((node) => {
+// Đổi vật liệu gốc sang vật liệu theo tông, dùng cho cả đồ dựng sau như kệ mới mua
+const applyTint = (root) => root.traverse((node) => {
   const role = Object.keys(tinted).find((r) => node.material === mat(THEMES.la[r]));
   if (role) node.material = tinted[role];
 });
+applyTint(scene);
 export function setTheme(key) {
   const theme = THEMES[key] ?? THEMES.la;
   for (const [role, material] of Object.entries(tinted)) material.color.set(theme[role]).convertSRGBToLinear();
@@ -352,8 +347,7 @@ const PATHS = {
   rau: [[-0.5, 3.2], [-2.9, 2.7]],
   dong: [[0, -1.6], [-3.6, -3.4]],
   mat: [[3.2, -3.2]],
-  doDung: [[0, -1.6], [-4.5, -1.6]],
-  ke: [[-0.6, 0.9]],
+  ke: [[0, -1.6], [-4.5, -1.6]],
 };
 const AISLE = [0.6, -0.2];
 const BOXES = [4.9, -0.6];
@@ -369,14 +363,14 @@ function createWorker(key, home, facing) {
   person.add(load);
   scene.add(person);
   let at = null; // kệ đang đứng cạnh
-  const wayBack = () => (at ? [...PATHS[at].slice(0, -1).reverse(), AISLE] : []);
+  const wayBack = () => (at ? [...(PATHS[at]?.slice(0, -1).reverse() ?? []), AISLE] : []);
   return {
     person,
     // Ra chỗ thùng lấy hàng rồi bê tới kệ
     async fetchToShelf(area) {
       await walk(person, [...wayBack(), BOXES]);
       load.visible = true;
-      await walk(person, [AISLE, ...PATHS[area]]);
+      await walk(person, [AISLE, ...(PATHS[area] ?? [standOf(area)])]);
       load.visible = false;
       at = area;
     },
@@ -399,7 +393,7 @@ export function setOwner(key) {
 }
 
 // Chỗ đứng của từng nhân viên
-const POSTS = { thuNgan: [[1.35, 0.3], 0.4], xepKe: [[5.1, -1.8], 0.3], giaoHang: [[5.1, 2.4], -0.4] };
+const POSTS = { thuNgan: [[1.35, 0.3], 0.4], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[5.1, 2.4], -0.4] };
 const hired = {};
 export function setStaff(staff) {
   for (const [key, [spot, facing]] of Object.entries(POSTS)) {
@@ -440,11 +434,17 @@ export function setStock(countOf, fullOf = () => 12) {
     list.forEach((g, i) => { g.visible = i < visible; });
   };
   for (const [key, list] of Object.entries(displays)) fill(key, list);
-  for (const extra of extras) if (extra.key) fill(extra.key, extra.items);
+  for (const extra of extras) for (const [key, list] of Object.entries(extra.items)) fill(key, list);
 }
 export const setBoxes = (show) => {
   stock.visible = show;
   labels.at(-1).el.hidden = !show;
+};
+// Bấm nhãn "Hàng mới về" để chọn cất kho hay lên kệ
+export const onBoxesClick = (handler) => {
+  const { el } = labels.at(-1);
+  el.classList.add('can-cat');
+  el.onclick = handler;
 };
 
 const walkers = new Set();
@@ -517,8 +517,7 @@ const labels = [
   ['Thịt, cá', -3.7, 1.7, -4.35, 'dong'],
   ['Trứng, sữa', 2.55, 3.2, -4.45, 'mat'],
   ['Nước ngọt', 4.45, 3.2, -4.45, 'mat'],
-  ['Đồ dùng', -5.5, 2.3, -1.6, 'doDung'],
-  ['Gạo, mì, bánh kẹo', -1.7, 2.3, 0.9, 'ke'],
+  ['Gạo, mì, bánh', -5.5, 2.3, -1.6, 'ke'],
   ['Rau củ', -3.9, 1.4, 3.7, 'rau'],
   ['Quầy thu ngân', 2.7, 0.9, 1.2],
   ['Hàng mới về', 5.0, 1.4, 0.3],
@@ -539,26 +538,34 @@ export function setOwnerName(name) {
   nameTag.hidden = !name;
 }
 
-// Kệ phụ: dựng lại khi số kệ hoặc món trên kệ đổi. list: [{ key, name, area }]
+// Chỗ đứng trước kệ mới
+export function standOf(area) {
+  const { x, z } = extras.find((e) => e.area === area).g.position;
+  return [x, z + 1];
+}
+
+// Kệ mới: dựng lại khi mua thêm kệ. list: [{ area, name, goods }]
 let extras = [];
 let extraSignature = '';
 export function setExtraShelves(list) {
-  const signature = JSON.stringify(list);
+  const spots = extraSpots(expanded);
+  const signature = JSON.stringify([expanded, list]);
   if (signature === extraSignature) return;
   extraSignature = signature;
   for (const extra of extras) {
     scene.remove(extra.g);
     extra.el.remove();
   }
-  extras = list.map(({ key, name, area }, i) => {
-    const [x, z] = EXTRA_SPOTS[i];
-    const { g, items } = buildExtra(key, EXTRA_SPOTS[i]);
+  extras = list.map(({ area, name, goods: keys }, i) => {
+    const [x, z] = spots[i];
+    const { g, items } = buildExtra(keys, spots[i]);
     g.userData.area = area;
+    applyTint(g);
     const el = document.createElement('span');
-    el.textContent = name ? `+ ${name}` : '+ Trống';
-    if (area) el.onclick = () => onShelf(area);
+    el.textContent = name;
+    el.onclick = () => onShelf(area);
     labelBox.append(el);
-    return { key, g, items, el, pos: new THREE.Vector3(x, 2.3, z) };
+    return { g, items, el, text: name, area, pos: new THREE.Vector3(x, 2.3, z) };
   });
 }
 
@@ -585,7 +592,7 @@ export function setFreezer(owned) {
 setFreezer(false);
 
 export function setShelfHints(countOf) {
-  for (const { el, text, area } of labels) {
+  for (const { el, text, area } of [...labels, ...extras]) {
     if (!area) continue;
     const n = countOf(area);
     const full = n ? `${text} · xếp ${n}` : text;

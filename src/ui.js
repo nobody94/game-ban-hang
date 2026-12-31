@@ -1,10 +1,10 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
-  BIG_FRIDGE, BIG_PRICES, BIG_SHELF, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, EXTRA_SHELF, buyBig, buyExpand, buyExtraShelf, setExtraShelf, shelfSlots, migrate, CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, expiring, onSale, toggleSale, SALE_RATE, areaOf, boxedKeys, onShelf, shelveArea, waiting, customerGap, deposit, withdraw, interestDue, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, buyRegister, REGISTER_PRICE, emptyStats, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, placeOrder, quote, stockOf, tick, unitPrice, used,
+  STORE_FRIDGE, BIG_PRICES, BIG_SHELF, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_PRICES, STORE_EXTRA, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, migrate, CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
+  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, expiring, onSale, toggleSale, SALE_RATE, areaOf, onShelf, shelveArea, waiting, customerGap, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, emptyStats, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, placeOrder, quote, stockOf, tick, unitPrice, used,
 } from './rules.js';
 import {
-  BILLS, addReputation, basePrice, basketTotal, checkout, customerPays, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor,
+  addTrust, basePrice, basketTotal, checkout, customerPays, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor,
 } from './shop.js';
 import * as stage from './scene.js';
 import { showStart } from './start.js';
@@ -22,21 +22,23 @@ const ROUTES = {
   rau: [[-2.2, 3.8]],
   dong: [[0, -1.5], [-3.6, -3.2]],
   mat: [[0, -1.5], [3.0, -3.0]],
-  doDung: [[0, -1.5], [-4.2, -1.8]],
-  ke: [[-0.5, 0.9]],
+  ke: [[0, -1.5], [-4.2, -1.8]],
 };
 const COUNTER = [2.2, 2.45];
+const routeTo = (area) => ROUTES[area] ?? [[0.4, -0.4], stage.standOf(area)];
 const EXIT = [0.2, 5.3];
 const PATIENCE = 45;
 
 let state = newGame();
 let started = false;
 let open = false;
+let paused = false; // tạm dừng đồng hồ và khách để thong thả nhập hàng
 let customer = null; // { person, say, serving }
 let visit = 0;
 let nextIn = 2;
 let carts = Object.fromEntries(Object.keys(SUPPLIERS).map((key) => [key, {}]));
 let tab = 'dat';
+let upgradeTab = 'them'; // tab con của bảng Nâng cấp: mua thêm hay từng kệ
 let tabRefresh = false;
 const jobs = []; // các kệ đang chờ chủ tiệm ra xếp
 let ownerBusy = false;
@@ -89,15 +91,16 @@ function when(order) {
 
 function renderBar() {
   $('so-tien').textContent = money(state.money);
-  $('ngay').textContent = `Ngày ${state.day} · ${state.time >= DAY_SECONDS ? 'hết giờ' : clock()}`;
+  $('ngay').textContent = `Ngày ${state.day} · ${state.time >= DAY_SECONDS ? 'hết giờ' : clock()}${paused ? ' · đang dừng' : ''}`;
+  $('tam-dung').textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
   $('uy-tin').textContent = `Độ uy tín ★ ${state.reputation}`;
   $('muc-tieu').textContent = `Mục tiêu ngày ${goalsDone(state.stats)}/${GOALS.length}`;
   $('so-don').textContent = state.orders.length ? ` (${state.orders.length})` : '';
   $('mo').textContent = open ? 'Đóng cửa' : state.time >= DAY_SECONDS ? 'Tổng kết ngày' : 'Mở cửa';
   stage.setExpanded(state.expanded);
-  stage.setExtraShelves(state.extra.map((key) => ({ key, name: key && GOODS[key].name, area: key && areaOf(key) })));
+  stage.setExtraShelves(state.extra.map((area) => ({ area, ...NEW_SHELVES[area] })));
   stage.setStock((key) => onShelf(state, key), (key) => shelfMax(state, key));
-  stage.setBoxes(boxedKeys(state).length > 0);
+  stage.setBoxes(doorKeys(state).length > 0);
   stage.setShelfHints((area) => (claimed(area) ? 0 : waiting(state, area)));
 }
 
@@ -106,7 +109,7 @@ function renderTotal() {
   const items = carts[supplier];
   const empty = !Object.keys(items).length;
   const { goods, ship, total } = quote(supplier, items, state.day);
-  $('tong').textContent = empty ? 'Chưa chọn món nào.' : `Hàng ${money(goods)} + ship ${money(ship)} = ${money(total)}`;
+  $('tong').textContent = empty ? 'Chưa chọn món nào.' : ship ? `Hàng ${money(goods)} + ship ${money(ship)} = ${money(total)}` : `Tổng ${money(total)} (miễn phí ship)`;
   $('dat').disabled = empty;
 }
 
@@ -121,13 +124,16 @@ function setQty(key, qty, input) {
 
 // Mỗi ý một dòng (.ghi-hang giữ dấu xuống dòng)
 const goodNote = (key) => (GOODS[key].life ? `Hạn dùng ${GOODS[key].life} ngày\n` : '')
-  + `Kho còn ${stockOf(state, key)}`;
+  + `Trong kho ${inStore(state, key)} · trên kệ ${onShelf(state, key)}`
+  + (atDoor(state, key) ? ` · mới về ${atDoor(state, key)}` : '');
 
 function goodRow(key) {
   const good = GOODS[key];
   if (!isUnlocked(state, key)) {
     return el('div', { className: 'dong-hang khoa' },
-      el('div', { className: 'ten' }, good.name, el('small', { textContent: `Mở khi uy tín đạt ★ ${UNLOCKS[key]}` })));
+      el('div', { className: 'ten' }, good.name, el('small', { textContent: state.reputation < (UNLOCKS[key] ?? 0)
+        ? `Mở khi uy tín đạt ★ ${UNLOCKS[key]}`
+        : `Cần mua ${NEW_SHELVES[newShelfOf(key)].name.toLowerCase()} ở mục Nâng cấp` })));
   }
   const input = el('input', { inputMode: 'numeric', value: carts[supplier][key] || 0, ariaLabel: `Số lượng ${good.name}` });
   input.addEventListener('change', () => setQty(key, Number(input.value), input));
@@ -147,7 +153,7 @@ function renderOrder(body) {
     textContent: s.name, className: key === supplier ? 'chon' : '',
     onclick: () => { supplier = key; render(); },
   }))));
-  body.append(el('p', { className: 'ghi', textContent: `Phí ship ${money(info.ship)} mỗi đơn, ${eta}. Nút +/− đổi 5 món.` }));
+  body.append(el('p', { className: 'ghi', textContent: `${info.ship ? `Phí ship ${money(info.ship)} mỗi đơn` : 'Miễn phí ship'}, ${eta}. Nút +/− đổi 5 món.` }));
 
   const needsFreezer = (key) => GOODS[key].storage === 'dong' && !state.freezer;
   if (info.sells.some(needsFreezer)) {
@@ -195,7 +201,29 @@ function renderOrders(body) {
   });
 }
 
+// Hàng vừa giao: chủ tiệm chọn đưa lên kệ hay cất vào kho
+function renderDoor(body) {
+  const keys = doorKeys(state);
+  if (!keys.length) return;
+  body.append(el('h3', { textContent: 'Hàng mới về' }));
+  for (const key of keys) {
+    const area = areaOf(key);
+    const full = onShelf(state, key) >= shelfMax(state, key);
+    body.append(el('div', { className: 'dong-hang' },
+      el('div', { className: 'ten' }, `${GOODS[key].name} x${atDoor(state, key)}`,
+        el('small', { textContent: full ? 'Kệ đã đầy' : claimed(area) ? 'Đang xếp lên kệ' : '' })),
+      el('button', { className: 'xep', textContent: 'Lên kệ', disabled: full || claimed(area), onclick: () => { restock(area); render(); } }),
+      el('button', { className: 'xep', textContent: 'Vào kho', onclick: () => { putAway(state, key); render(); save(); } })));
+  }
+  body.append(el('button', {
+    className: 'phu', textContent: 'Cất hết vào kho',
+    onclick: () => { keys.forEach((key) => putAway(state, key)); render(); save(); },
+  }));
+}
+
 function renderStock(body) {
+  renderDoor(body);
+  body.append(el('p', { className: 'ghi', textContent: 'Số chỗ tính cả hàng trong kho, hàng mới về và đang giao. Xếp lên kệ thì trống thêm chỗ.' }));
   for (const storage of Object.keys(CAPACITY)) {
     if (storage === 'dong' && !state.freezer) continue;
     body.append(el('h3', { textContent: `${STORAGE_NAMES[storage]}: ${used(state, storage)}/${capacityOf(state, storage)} chỗ` }));
@@ -206,7 +234,9 @@ function renderStock(body) {
       const left = dates.length ? Math.min(...dates) - state.day : null;
       const warn = left === null ? '' : left <= 1 ? 'có lô hỏng vào sáng mai' : `lô cũ nhất còn ${left} ngày`;
       body.append(el('div', { className: 'dong-hang' },
-        el('div', { className: 'ten' }, GOODS[key].name, el('small', { textContent: warn })),
+        el('div', { className: 'ten' }, GOODS[key].name,
+          el('small', { textContent: `Trong kho ${inStore(state, key)} + trên kệ ${onShelf(state, key)}${atDoor(state, key) ? ` + mới về ${atDoor(state, key)}` : ''}` }),
+          el('small', { textContent: warn })),
         el('strong', { textContent: stockOf(state, key) })));
       if (expiring(state, key)) {
         body.lastChild.append(el('button', {
@@ -249,11 +279,11 @@ function renderStaff(body) {
 }
 
 // ---- Nâng cấp cửa hàng ----
-function upgradeRow(body, { name, note, price, owned, buy, done }) {
+function upgradeRow(body, { name, note, price, owned, buy, done, times = 'mua một lần' }) {
   body.append(el('div', { className: 'dong-hang' },
     el('div', { className: 'ten' }, name,
       el('small', { textContent: note }),
-      el('small', { textContent: `Giá ${money(price)}, mua một lần` })),
+      el('small', { textContent: `Giá ${money(price)}, ${times}` })),
     el('button', {
       className: 'xep', textContent: owned ? 'Đã có' : 'Mua', disabled: owned,
       onclick: () => {
@@ -267,78 +297,71 @@ function upgradeRow(body, { name, note, price, owned, buy, done }) {
 }
 
 function renderUpgrades(body) {
+  const tabs = { them: 'Nâng cấp thêm', ke: 'Nâng cấp kệ, tủ' };
+  body.append(el('div', { className: 'noi hai' }, ...Object.entries(tabs).map(([key, name]) => el('button', {
+    textContent: name, className: key === upgradeTab ? 'chon' : '',
+    onclick: () => { upgradeTab = key; render(); },
+  }))));
+  if (upgradeTab === 'ke') renderShelfUpgrades(body);
+  else renderShopUpgrades(body);
+}
+
+// Chọn đúng kệ muốn nâng cấp, kể cả kệ mới mua thêm
+function renderShelfUpgrades(body) {
+  body.append(el('p', { className: 'ghi', textContent: 'Muốn nâng cấp kệ, tủ nào thì bấm "Mua" ở dòng đó.' }));
+  for (const [area, price] of Object.entries(BIG_PRICES)) {
+    if (!hasArea(state, area)) continue;
+    upgradeRow(body, {
+      name: `${AREAS[area].name} lớn`, price, owned: Boolean(state.big[area]), buy: (s) => buyBig(s, area),
+      note: `${AREAS[area].goods.length} loại hàng, mỗi loại bày ${BIG_SHELF} món thay vì ${SHELF_MAX}.`,
+      done: () => toast(`Đã nâng cấp ${AREAS[area].name.toLowerCase()}.`),
+    });
+  }
+}
+
+function renderShopUpgrades(body) {
   upgradeRow(body, {
     name: 'Tủ đông', price: FREEZER_PRICE, owned: state.freezer, buy: buyFreezer,
     note: `Thêm tủ đông vào tiệm, được nhập thịt và cá. Chứa ${capacityOf(state, 'dong')} món.`,
     done: () => { toast('Đã lắp tủ đông, giờ nhập được thịt và cá.'); stage.setFreezer(true); },
   });
   upgradeRow(body, {
-    name: 'Máy tính tiền tự động', price: REGISTER_PRICE, owned: state.register, buy: buyRegister,
-    note: 'Máy tính sẵn tiền thối, bạn chỉ cần bấm "Đưa tiền thối".',
-    done: () => toast('Đã lắp máy tính tiền tự động.'),
+    name: `Kho chung (cấp ${state.store}/${STORE_MAX})`, price: STORE_PRICES[Math.min(state.store, STORE_MAX - 1)], owned: state.store >= STORE_MAX, buy: buyStore,
+    times: `nâng được ${STORE_MAX} cấp`,
+    note: `Mỗi cấp chứa thêm: kho ${STORE_EXTRA} món, tủ mát ${STORE_FRIDGE.mat} món, tủ đông ${STORE_FRIDGE.dong} món.`,
+    done: () => toast('Đã nâng cấp kho.'),
   });
-  body.append(el('h3', { textContent: 'Nâng cấp từng kệ, tủ' }));
-  for (const [area, price] of Object.entries(BIG_PRICES)) {
-    if (area === 'dong' && !state.freezer) continue;
-    const storage = BIG_FRIDGE[area] ? `, chứa ${BIG_FRIDGE[area]} món thay vì ${CAPACITY[area]}` : '';
-    upgradeRow(body, {
-      name: `${AREAS[area].name} lớn`, price, owned: Boolean(state.big[area]), buy: (s) => buyBig(s, area),
-      note: `Mỗi loại bày ${BIG_SHELF} món thay vì ${SHELF_MAX}${storage}.`,
-      done: () => toast(`Đã nâng cấp ${AREAS[area].name.toLowerCase()}.`),
-    });
-  }
-
   body.append(el('h3', { textContent: 'Mở rộng tiệm' }));
   upgradeRow(body, {
     name: 'Nâng cấp diện tích', price: EXPAND_PRICE, owned: state.expanded, buy: buyExpand,
-    note: `Tiệm rộng hơn: đặt được 3 kệ phụ thay vì 1, kho chứa ${CAPACITY.kho + EXPAND_STORE} món thay vì ${CAPACITY.kho}.`,
+    note: `Tiệm rộng hơn: đặt được 3 kệ mới thay vì 1, kho thêm ${EXPAND_STORE} chỗ.`,
     done: () => toast('Đã mở rộng tiệm.'),
   });
 
-  body.append(el('h3', { textContent: `Kệ phụ: ${state.extra.length}/${shelfSlots(state)}` }));
-  state.extra.forEach((current, i) => body.append(extraRow(current, i)));
-  if (state.extra.length < shelfSlots(state)) {
-    body.append(el('div', { className: 'dong-hang' },
-      el('div', { className: 'ten' }, 'Thêm kệ',
-        el('small', { textContent: `Tự chọn món bày, thêm được ${EXTRA_SHELF} món của loại đó.` }),
-        el('small', { textContent: `Giá ${money(EXTRA_PRICE)}` })),
-      el('button', {
-        className: 'xep', textContent: 'Mua',
-        onclick: () => {
-          const result = buyExtraShelf(state);
-          if (!result.ok) return toast(result.error);
-          toast('Đã thêm kệ, chọn món muốn bày.');
-          render();
-          save();
-        },
-      })));
-  } else if (!state.expanded) {
-    body.append(el('p', { className: 'ghi', textContent: 'Mở rộng tiệm để đặt thêm kệ.' }));
+  body.append(el('h3', { textContent: `Kệ mới: ${state.extra.length}/${shelfSlots(state)}` }));
+  for (const [key, shelf] of Object.entries(NEW_SHELVES)) {
+    const need = Math.min(...shelf.goods.map((good) => UNLOCKS[good] ?? 0));
+    upgradeRow(body, {
+      name: shelf.name, price: EXTRA_PRICE, owned: state.extra.includes(key), buy: (s) => buyShelf(s, key),
+      note: `Bày ${shelf.goods.map((good) => GOODS[good].name.toLowerCase()).join(', ')}. Hàng mở ở uy tín ★ ${need}.`,
+      done: () => toast(`Đã thêm ${shelf.name.toLowerCase()}.`),
+    });
   }
-}
-
-function extraRow(current, index) {
-  const choices = Object.keys(GOODS).filter((key) => GOODS[key].storage === 'kho' && isUnlocked(state, key));
-  const select = el('select', { ariaLabel: `Món bày trên kệ phụ ${index + 1}` },
-    el('option', { value: '', textContent: 'Để trống' }),
-    ...choices.map((key) => el('option', { value: key, textContent: GOODS[key].name })));
-  select.value = current ?? '';
-  select.onchange = () => {
-    const result = setExtraShelf(state, index, select.value || null);
-    if (!result.ok) toast(result.error);
-    render();
-    save();
-  };
-  return el('div', { className: 'dong-hang' },
-    el('div', { className: 'ten' }, `Kệ phụ ${index + 1}`,
-      el('small', { textContent: current ? `${GOODS[current].name} bày được tối đa ${shelfMax(state, current)} món` : 'Chưa chọn món' })),
-    select);
+  if (!state.expanded) body.append(el('p', { className: 'ghi', textContent: 'Muốn đặt đủ 3 kệ thì mở rộng tiệm.' }));
 }
 
 // Nhân viên xếp kệ tự tìm kệ còn hàng trong thùng
 async function autoStock() {
   const helper = stage.worker('xepKe');
-  if (!helper || stockerArea) return;
+  if (!helper) return;
+  const stow = () => {
+    if (!stowExtra(state)) return;
+    if (tab === 'kho' && !$('bang').hidden) render();
+    renderBar();
+    save();
+  };
+  stow();
+  if (stockerArea) return;
   const next = () => Object.keys(AREAS).find((area) => !jobs.includes(area) && waiting(state, area));
   let area = next();
   if (!area) return;
@@ -350,6 +373,7 @@ async function autoStock() {
     if (stage.worker('xepKe') !== helper) break;
     shelveArea(state, area);
     stockerArea = null;
+    stow();
     renderBar();
     save();
     area = next();
@@ -379,6 +403,7 @@ async function work() {
     const n = shelveArea(state, area);
     jobs.shift();
     toast(`Đã xếp ${n} món lên ${AREAS[area].name.toLowerCase()}.`);
+    if (tab === 'kho' && !$('bang').hidden) render();
     renderBar();
     save();
     if (!jobs.length) await stage.owner.goHome();
@@ -391,8 +416,9 @@ const TABS = { nv: renderStaff, nc: renderUpgrades, dat: renderOrder, gia: rende
 function render() {
   renderBar();
   const body = $('noi-dung');
-  const scroll = body.dataset.view === tab + supplier ? body.scrollTop : 0;
-  body.dataset.view = tab + supplier;
+  const view = tab + supplier + upgradeTab;
+  const scroll = body.dataset.view === view ? body.scrollTop : 0;
+  body.dataset.view = view;
   body.replaceChildren();
   TABS[tab](body);
   body.scrollTop = scroll;
@@ -439,7 +465,7 @@ async function serveCustomer() {
   const first = Object.keys(shopper.wants)[0];
   if (!first) return;
   const look = LOOKS[Math.floor(Math.random() * LOOKS.length)];
-  const route = ROUTES[areaOf(first)];
+  const route = routeTo(areaOf(first));
   const say = el('div', { className: 'noi-chuyen', hidden: true });
   document.body.append(say);
   customer = { person: stage.spawn(look), say };
@@ -500,15 +526,10 @@ async function cashier(basket, id) {
 function askPayment(basket, id) {
   const total = basketTotal(state, basket);
   const paid = customerPays(total);
-  // Có máy tính tiền thì tiền thối được tính sẵn
-  const start = state.register ? paid - total : 0;
-  let change = start;
+  const change = paid - total; // tiền thối tính sẵn
   let seconds = 0;
   return new Promise((done) => {
-    const given = el('strong');
-    const error = el('p', { id: 'loi-thoi' });
     const bar = el('i');
-    const show = () => { given.textContent = money(change); error.textContent = ''; };
     const finish = (result) => {
       clearInterval(timer);
       $('tinh').hidden = true;
@@ -516,7 +537,7 @@ function askPayment(basket, id) {
     };
     const timer = setInterval(() => {
       if (id !== visit) return finish(false);
-      if (document.hidden || !$('tong-ket').hidden) return;
+      if (paused || document.hidden || !$('tong-ket').hidden) return;
       seconds += 1;
       reveal();
       if (state.tutorial !== null) return;
@@ -528,32 +549,17 @@ function askPayment(basket, id) {
       el('p', { textContent: Object.entries(basket)
         .map(([key, qty]) => `${GOODS[key].name} ${qty} × ${money(sellPrice(state, key))}`).join(' · ') }),
       el('p', { className: 'tong-bill' }, `Tổng ${money(total)} · Khách đưa ${money(paid)}`),
-      el('p', {}, state.register ? 'Máy tính tiền thối: ' : 'Bạn đang thối: ', given),
-      el('div', { className: 'menh-gia', hidden: state.register }, ...BILLS.filter((bill) => bill < 500000).map((bill) => el('button', {
-        textContent: bill.toLocaleString('vi-VN'),
-        onclick: () => { change += bill; show(); },
-      }))),
-      error,
-      el('div', { className: 'hai-nut' },
-        el('button', { className: 'phu', textContent: 'Làm lại', hidden: state.register, onclick: () => { change = start; show(); } }),
-        el('button', {
-          className: 'chinh', id: 'thoi', textContent: 'Đưa tiền thối',
-          onclick: () => {
-            const result = checkout(state, basket, paid, change, seconds);
-            if (!result.ok) {
-              addReputation(state, -1);
-              error.textContent = 'Khách: "Thối thiếu rồi!" Đếm lại nhé.';
-              renderBar();
-              return;
-            }
-            if (result.extra) toast(`Thối dư, mất ${money(result.extra)}.`);
-            if (result.tip) toast(`Nhanh và đúng, khách boa ${money(result.tip)}.`);
-            toast(`Bán được ${money(result.total)}.`);
-            finish(true);
-          },
-        })),
+      el('p', { className: 'tong-bill' }, `Tiền thối lại: ${money(change)}`),
+      el('button', {
+        className: 'chinh', id: 'thoi', textContent: 'Đưa tiền thối',
+        onclick: () => {
+          const result = checkout(state, basket, paid, change, seconds);
+          if (result.tip) toast(`Nhanh tay, khách boa ${money(result.tip)}.`);
+          toast(`Bán được ${money(result.total)}.`);
+          finish(true);
+        },
+      }),
     );
-    show();
     let shown = false;
     // Bảng tính tiền chỉ hiện khi chủ tiệm đang đứng ở quầy
     function reveal() {
@@ -568,17 +574,35 @@ function askPayment(basket, id) {
 }
 
 // ---- Ngân hàng ----
+function depositRow(d, i) {
+  return el('div', { className: 'dong-hang' },
+    el('div', { className: 'ten' }, `Sổ ${i + 1}: ${money(d.amount)}`,
+      el('small', { textContent: `Lãi đã cộng ${money(d.interest)}` }),
+      el('small', { textContent: `Còn ${d.left} ngày, rút được từ ngày ${state.day + d.left}` })));
+}
+
 function showBank() {
   const close = () => { $('tong-ket').hidden = true; };
   const cash = el('strong');
   const saved = el('strong');
-  const next = el('strong');
+  const locked = el('strong');
+  const books = el('div');
+  let expanded = false;
   const error = el('p', { className: 'bao-loi' });
   const input = el('input', { inputMode: 'numeric', placeholder: 'Số tiền', ariaLabel: 'Số tiền' });
   const show = () => {
     cash.textContent = money(state.money);
     saved.textContent = money(state.bank);
-    next.textContent = money(interestDue(state));
+    locked.textContent = money(lockedTotal(state));
+    const count = state.deposits.length;
+    books.replaceChildren(
+      el('div', { className: 'dong-hang' },
+        el('div', { className: 'ten' }, `Sổ tiền gửi (${count})`),
+        el('button', {
+          className: 'xep rong', textContent: expanded ? 'Thu gọn' : 'Xem thêm', hidden: !count,
+          onclick: () => { expanded = !expanded; show(); },
+        })),
+      ...(expanded ? state.deposits.map(depositRow) : []));
   };
   // Ô trống thì gửi hoặc rút toàn bộ
   const act = (action, all, done) => {
@@ -597,9 +621,10 @@ function showBank() {
     el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
     el('h2', { textContent: 'Ngân hàng' }),
     el('p', { className: 'hang-so' }, 'Tiền mặt', cash),
-    el('p', { className: 'hang-so' }, 'Đang gửi', saved),
-    el('p', { className: 'hang-so' }, 'Lãi ngày mai', next),
-    el('p', { className: 'ghi', textContent: `Lãi ${BANK_RATE * 100}% mỗi ngày, tối đa ${money(BANK_MAX_INTEREST)}. Thiếu tiền mặt khi trả lương, tiền thuê thì tự rút ở đây. Bỏ trống ô số tiền để gửi hoặc rút hết.` }),
+    el('p', { className: 'hang-so' }, `Đang gửi (chưa đủ ${BANK_LOCK_DAYS} ngày)`, locked),
+    el('p', { className: 'hang-so' }, 'Rút được', saved),
+    books,
+    el('p', { className: 'ghi', textContent: `Lãi ${BANK_RATE * 100}% mỗi ngày, tối đa ${money(BANK_MAX_INTEREST)}. Gửi đủ ${BANK_LOCK_DAYS} ngày mới rút được. Tiền rút được thì tự dùng khi thiếu tiền trả lương, tiền thuê. Bỏ trống ô số tiền để gửi hoặc rút hết.` }),
     input,
     error,
     el('div', { className: 'hai-nut deu' },
@@ -633,7 +658,7 @@ function showSummary(resume = false) {
   const rows = [
     ['Tiền bán hàng', money(revenue)], ['Tiền boa', money(tips)], ['Tiền nhập hàng', money(spent)],
     ['Lương nhân viên', money(wagesDue(state))], [state.debt ? 'Tiền thuê mặt bằng (gồm nợ cũ)' : 'Tiền thuê mặt bằng', money(rentDue(state))], ['Khách mua', served], ['Khách bỏ về', lost], ['Uy tín', `★ ${state.reputation}`],
-    ...(state.bank ? [['Lãi ngân hàng', money(interestDue(state))]] : []),
+    ...(state.deposits.length || state.bank ? [['Lãi ngân hàng hôm nay', money(interestDue(state))]] : []),
   ];
   const close = () => {
     $('tong-ket').hidden = true;
@@ -669,17 +694,17 @@ function closeShop() {
 
 function startNextDay() {
   $('tong-ket').hidden = true;
-  const { spoiled, arrived, quit, rent, goals, interest } = nextDay(state);
+  const { spoiled, arrived, quit, rent, goals, matured } = nextDay(state);
   if (goals) toast(`Đạt ${goals} mục tiêu, thưởng ${money(goals * GOAL_REWARD)}.`);
   toast(`${eventFor(state.day).name}: ${eventFor(state.day).note}`);
   for (const key of quit) toast(`Không đủ tiền trả lương, ${STAFF[key].name.toLowerCase()} đã nghỉ.`);
   stage.setStaff(state.staff);
-  if (interest) toast(`Ngân hàng trả lãi ${money(interest)}.`);
+  if (matured.amount) toast(`Đã rút được ${money(matured.amount + matured.interest)} tiền gửi (lãi ${money(matured.interest)}).`);
   if (rent.debt) toast(`Đóng tiền thuê thiếu ${money(rent.debt)}, ghi nợ sang hôm sau, mất ${RENT_PENALTY} uy tín.`);
   for (const lot of spoiled) toast(`Bỏ ${lot.qty} ${GOODS[lot.good].name} đã hỏng.`);
   announce(arrived);
   // Cạn cả tiền lẫn hàng thì được cho mượn để chơi tiếp
-  if (state.money + state.bank < 50000 && !state.stock.length && !state.orders.length) {
+  if (state.money + state.bank + lockedTotal(state) < 50000 && !state.stock.length && !state.orders.length) {
     state.money += 200000;
     toast('Bà Sáu cho bạn mượn 200.000đ để làm lại.');
   }
@@ -726,7 +751,6 @@ function showMenu() {
     }),
     loadButton,
     soundButton,
-    el('button', { className: 'phu', textContent: 'Ngân hàng', onclick: showBank }),
     el('button', { className: 'phu', textContent: 'Về màn hình chính', onclick: () => { save(); location.reload(); } })));
   $('tong-ket').hidden = false;
 }
@@ -736,9 +760,15 @@ for (const button of document.querySelectorAll('[data-open]')) button.onclick = 
 $('dong').onclick = () => { $('bang').hidden = true; };
 $('menu').onclick = showMenu;
 $('muc-tieu').onclick = showGoals;
-$('tien').onclick = showBank;
+$('ngan-hang').onclick = showBank;
+
+$('tam-dung').onclick = () => {
+  paused = !paused;
+  renderBar();
+};
 
 $('mo').onclick = () => {
+  paused = false;
   if (open) return closeShop();
   if (state.time >= DAY_SECONDS) return showSummary();
   open = true;
@@ -758,7 +788,7 @@ $('dat').onclick = () => {
 
 // Đồng hồ chạy mỗi giây. Chỉ cập nhật chữ để không làm mất ô đang nhập.
 setInterval(() => {
-  if (!started || document.hidden || !$('tong-ket').hidden) return;
+  if (!started || paused || document.hidden || !$('tong-ket').hidden) return;
   if (state.time >= DAY_SECONDS) {
     if (open && !customer) closeShop();
     return;
@@ -799,6 +829,7 @@ function begin(data) {
 }
 
 stage.onShelfClick(restock);
+stage.onBoxesClick(() => openPanel('kho'));
 followBubble();
 renderBar();
 const resumed = sessionStorage.getItem(RESUME_KEY) && load();

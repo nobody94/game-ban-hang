@@ -1,7 +1,6 @@
 // Luật bán hàng: giá bán, khách chọn mua, tính tiền thối. Không đụng tới màn hình.
 import { GOODS, SALE_RATE, eventFor, isUnlocked, onSale, onShelf, takeStock } from './rules.js';
 
-export const BILLS = [500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000];
 export const TIP_SECONDS = 15;
 
 const round500 = (n) => Math.round(n / 500) * 500;
@@ -63,9 +62,18 @@ export function addReputation(state, delta) {
   state.best = Math.max(state.best, state.reputation);
 }
 
+// Uy tín lên xuống từ từ: đủ TRUST_STEP lượt khách hài lòng mới được 1 uy tín, phật lòng cũng vậy
+export const TRUST_STEP = 3;
+export function addTrust(state, delta) {
+  state.trust += delta;
+  if (Math.abs(state.trust) < TRUST_STEP) return;
+  addReputation(state, Math.sign(state.trust));
+  state.trust = 0;
+}
+
 export function loseCustomer(state) {
   state.stats.lost += 1;
-  addReputation(state, -1);
+  addTrust(state, -1);
 }
 
 // Thối thiếu thì không chốt được. Thối dư thì tiệm chịu phần dư.
@@ -80,6 +88,6 @@ export function checkout(state, basket, paid, change, seconds) {
   state.stats.revenue += total - extra;
   state.stats.tips += tip;
   state.stats.served += 1;
-  addReputation(state, 1);
+  addTrust(state, 1);
   return { ok: true, total, tip, extra };
 }

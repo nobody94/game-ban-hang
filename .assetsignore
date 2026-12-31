@@ -1,0 +1,12 @@
+# Những thứ không đưa lên trang web
+.git
+.gitignore
+.assetsignore
+.wrangler
+node_modules
+wrangler.jsonc
+package.json
+choi.bat
+test
+tools
+*.md

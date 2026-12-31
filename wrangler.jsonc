@@ -1,0 +1,6 @@
+// Cấu hình đưa game lên Cloudflare: chỉ phát file tĩnh, không có mã chạy trên máy chủ
+{
+  "name": "game-ban-hang",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./" }
+}

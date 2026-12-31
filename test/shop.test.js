@@ -47,6 +47,9 @@ test('thối thiếu không chốt, thối đúng và nhanh được boa', () =>
   assert.equal(checkout(s, { mi: 2 }, 20000, 10000, 3).tip, 2000);
   assert.equal(s.money, money + 12000);
   assert.equal(stockOf(s, 'mi'), 3);
+  assert.equal(s.reputation, 0); // phải đủ 3 khách mới được 1 uy tín
+  checkout(s, { mi: 1 }, 10000, 5000, 3);
+  checkout(s, { mi: 1 }, 10000, 5000, 3);
   assert.equal(s.reputation, 1);
 });
 
