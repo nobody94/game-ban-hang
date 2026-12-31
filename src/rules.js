@@ -7,19 +7,24 @@ export const FREEZER_PRICE = 500_000;
 export const RENT = 150_000;
 export const RENT_PENALTY = 1;
 // Sức chứa của kho: chỉ tính hàng chưa bày lên kệ (kể cả hàng đang giao)
-export const CAPACITY = { kho: 100, mat: 60, dong: 30 };
+// Kho lạnh chứa chung đồ tủ mát và tủ đông, có tủ đông thì rộng thêm FREEZER_ROOM
+export const CAPACITY = { kho: 100, lanh: 60 };
+export const FREEZER_ROOM = 30;
+export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' ? 'kho' : 'lanh');
 // Mỗi kệ, tủ nâng cấp riêng: mỗi loại hàng trên đó bày được 30 món thay vì 20
 export const BIG_PRICES = { rau: 250_000, ke: 250_000, mat: 250_000, dong: 250_000, ngot: 250_000, tam: 250_000, giat: 250_000 };
 export const BIG_SHELF = 30;
 // Mở rộng tiệm: kho thêm chỗ và đặt được thêm kệ mới
 export const EXPAND_PRICE = 1_200_000;
 export const EXPAND_STORE = 100;
-// Nâng cấp kho chung: thêm chỗ chứa cho kho, tủ mát và tủ đông. Nâng cấp kệ, tủ chỉ bày được nhiều hơn.
-// Giá từng cấp kho, cấp sau đắt hơn
-export const STORE_PRICES = [300_000, 500_000, 800_000];
-export const STORE_MAX = STORE_PRICES.length; // số cấp nâng được
-export const STORE_EXTRA = 100;
-export const STORE_FRIDGE = { mat: 30, dong: 15 };
+// Nâng cấp chỗ chứa, mỗi nơi một lần riêng. Nâng cấp kệ, tủ thì chỉ bày được nhiều hơn.
+// prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm mỗi cấp.
+export const STORE_UPGRADES = {
+  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000], extra: 100 },
+  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000], extra: 45 },
+};
+export const STORE_MAX = 3; // số cấp nâng được
+const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
 export const EXTRA_PRICE = 400_000;
 export const shelfSlots = (state) => (state.expanded ? 3 : 1);
 // Món mở khóa sau này không có chỗ trên kệ sẵn có: phải mua đúng kệ mới bày và bán được
@@ -30,19 +35,18 @@ export const NEW_SHELVES = {
 };
 export const newShelfOf = (goodKey) => Object.keys(NEW_SHELVES).find((key) => NEW_SHELVES[key].goods.includes(goodKey));
 export const hasArea = (state, area) => (NEW_SHELVES[area] ? state.extra.includes(area) : area !== 'dong' || state.freezer);
-export const capacityOf = (state, storage) => {
-  if (storage === 'kho') return CAPACITY.kho + (state.expanded ? EXPAND_STORE : 0) + state.store * STORE_EXTRA;
-  return CAPACITY[storage] + state.store * (STORE_FRIDGE[storage] ?? 0);
-};
-export const STORAGE_NAMES = { kho: 'Kho chung', mat: 'Tủ mát', dong: 'Tủ đông' };
+export const capacityOf = (state, room) => CAPACITY[room] + state.store[room] * STORE_UPGRADES[room].extra
+  + (room === 'kho' && state.expanded ? EXPAND_STORE : 0)
+  + (room === 'lanh' && state.freezer ? FREEZER_ROOM : 0);
+export const STORAGE_NAMES = { kho: 'Kho đồ khô', lanh: 'Kho lạnh' };
 
 // price: giá nhập một món ở đại lý đầu ngõ. life: số ngày dùng được (null là không hỏng).
 const good = (name, price, storage = 'kho', life = null) => ({ name, price, storage, life });
 export const GOODS = {
   rau: good('Rau củ', 8000, 'kho', 2),
   traiCay: good('Trái cây', 15000, 'kho', 3),
-  thit: good('Thịt', 40000, 'dong', 2),
-  ca: good('Cá', 30000, 'dong', 2),
+  thit: good('Thịt', 40000, 'dong', 4),
+  ca: good('Cá', 30000, 'dong', 4),
   trung: good('Trứng', 3000, 'mat', 5),
   gao: good('Gạo', 18000),
   nuocMam: good('Nước mắm', 25000),
@@ -112,8 +116,15 @@ export const GOALS = [
 ];
 export const goalsDone = (stats) => GOALS.filter((goal) => goal.done(stats)).length;
 
-// Uy tín càng cao khách vào càng dày: số giây vắng khách giữa hai lượt
-export const customerGap = (reputation) => Math.max(1, 12 - Math.floor(reputation / 10));
+// Số khách vào mỗi phút: 7 người, cộng thêm 0,1 cho mỗi điểm uy tín
+export const customersPerMinute = (reputation) => 7 + reputation * 0.1;
+// Số khách được ở trong tiệm cùng lúc. Đủ số này thì khách mới đợi có người ra.
+export const maxInside = (reputation) => (reputation < 10 ? 3 : reputation < 30 ? 4 : 6);
+// Uy tín càng cao càng dễ có khách đi cùng lúc: từ ★10 có thể 2 người, từ ★30 có thể 3 người
+export function groupSize(reputation, rng = Math.random) {
+  if (reputation < 10 || rng() >= Math.min(0.8, reputation / 60)) return 1;
+  return reputation >= 30 && rng() < 0.4 ? 3 : 2;
+}
 
 // Ngân hàng: tiền gửi vào phải đủ BANK_LOCK_DAYS ngày mới rút được. Lãi cộng mỗi ngày cho tới khi rút.
 // Đủ ngày thì cả gốc lẫn lãi chuyển sang state.bank, rút lúc nào cũng được và vẫn sinh lãi.
@@ -170,11 +181,11 @@ function coverFromBank(state, due) {
   state.money += need;
 }
 
-export const emptyStats = () => ({ revenue: 0, tips: 0, spent: 0, served: 0, lost: 0 });
+export const emptyStats = () => ({ revenue: 0, spent: 0, served: 0, lost: 0 });
 
 export function newGame() {
   return {
-    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: 0, big: {}, expanded: false, extra: [], sale: {}, stock: [], orders: [],
+    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, extra: [], stock: [], orders: [],
     reputation: 0, trust: 0, shortage: 0, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
@@ -192,17 +203,6 @@ export function quote(supplierKey, items, day = 1) {
 
 export function stockOf(state, goodKey) {
   return state.stock.reduce((sum, lot) => sum + (lot.good === goodKey ? lot.qty : 0), 0);
-}
-
-// Hàng sắp hỏng (sáng mai bỏ) thì được giảm giá để bán nhanh
-export const SALE_RATE = 0.7;
-export const expiring = (state, goodKey) => state.stock
-  .some((lot) => lot.good === goodKey && lot.expires !== null && lot.expires - state.day <= 1);
-export const onSale = (state, goodKey) => Boolean(state.sale[goodKey]) && expiring(state, goodKey);
-export function toggleSale(state, goodKey) {
-  if (state.sale[goodKey]) delete state.sale[goodKey];
-  else if (expiring(state, goodKey)) state.sale[goodKey] = true;
-  return onSale(state, goodKey);
 }
 
 // Hàng về nằm trong thùng, phải xếp lên kệ thì khách mới mua được.
@@ -297,10 +297,10 @@ function payRent(state) {
 }
 
 // Chỗ đã dùng trong kho: hàng trong thùng và hàng đang trên đường. Hàng đã bày lên kệ không tính.
-export function used(state, storage) {
-  const inStock = Object.keys(GOODS).reduce((sum, key) => sum + (GOODS[key].storage === storage ? inBoxes(state, key) : 0), 0);
+export function used(state, room) {
+  const inStock = Object.keys(GOODS).reduce((sum, key) => sum + (roomOf(key) === room ? inBoxes(state, key) : 0), 0);
   return state.orders.reduce((sum, order) => sum + Object.entries(order.items)
-    .reduce((n, [key, qty]) => n + (GOODS[key].storage === storage ? qty : 0), 0), inStock);
+    .reduce((n, [key, qty]) => n + (roomOf(key) === room ? qty : 0), 0), inStock);
 }
 
 const fail = (error) => ({ ok: false, error });
@@ -318,7 +318,7 @@ export function placeOrder(state, supplierKey, items) {
     if (!isUnlocked(state, key)) return fail(`${GOODS[key].name} chưa mở, cần thêm uy tín.`);
   }
   for (const storage of Object.keys(CAPACITY)) {
-    const adding = entries.reduce((n, [key, qty]) => n + (GOODS[key].storage === storage ? qty : 0), 0);
+    const adding = entries.reduce((n, [key, qty]) => n + (roomOf(key) === storage ? qty : 0), 0);
     if (adding && used(state, storage) + adding > capacityOf(state, storage)) return fail(`${STORAGE_NAMES[storage]} không đủ chỗ.`);
   }
   const { total } = quote(supplierKey, items, state.day);
@@ -348,10 +348,11 @@ function upgrade(state, flag, price) {
 }
 export const buyFreezer = (state) => upgrade(state, 'freezer', FREEZER_PRICE);
 export const buyExpand = (state) => upgrade(state, 'expanded', EXPAND_PRICE);
-export function buyStore(state) {
-  if (state.store >= STORE_MAX) return fail('Kho đã nâng cấp tối đa.');
-  const result = pay(state, STORE_PRICES[state.store]);
-  if (result.ok) state.store += 1;
+export function buyStore(state, storage) {
+  const level = state.store[storage];
+  if (level >= STORE_MAX) return fail(`${STORE_UPGRADES[storage].name} đã nâng cấp tối đa.`);
+  const result = pay(state, STORE_UPGRADES[storage].prices[level]);
+  if (result.ok) state.store[storage] += 1;
   return result;
 }
 
@@ -384,7 +385,10 @@ export function migrate(state) {
   if (state.bigStore) Object.assign(state.big, { mat: true, dong: true });
   delete state.bigShelf;
   delete state.bigStore;
-  state.store = Number(state.store) || 0;
+  // Bản lưu cũ nâng chung một cấp, hoặc nâng riêng tủ mát và tủ đông (lấy cấp cao hơn cho kho lạnh)
+  const old = state.store;
+  if (typeof old !== 'object' || !old) state.store = storeLevels(Number(old) || 0);
+  else if (old.lanh === undefined) state.store = storeLevels(old.kho, Math.max(old.mat, old.dong));
   // Máy tính tiền giờ có sẵn: ai đã mua thì được trả lại tiền
   if (state.register) state.money += 300_000;
   delete state.register;
@@ -452,7 +456,6 @@ export function nextDay(state) {
   state.day += 1;
   state.time = 0;
   state.stats = emptyStats();
-  state.sale = {};
   const spoiled = state.stock.filter((lot) => lot.expires !== null && lot.expires <= state.day);
   state.stock = state.stock.filter((lot) => !spoiled.includes(lot));
   // Lô cũ được bày trước nên hàng hỏng bỏ khỏi kệ trước

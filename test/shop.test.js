@@ -38,25 +38,25 @@ test('khách đưa đủ tiền', () => {
   for (const total of [500, 9500, 10000, 47000, 385000]) assert.ok(customerPays(total) >= total);
 });
 
-test('thối thiếu không chốt, thối đúng và nhanh được boa', () => {
+test('thối thiếu không chốt, thối đúng thì thu đúng tiền hàng', () => {
   const s = stocked({ mi: 5 });
   const money = s.money;
   assert.equal(basketTotal(s, { mi: 2 }), 10000);
-  assert.deepEqual(checkout(s, { mi: 2 }, 20000, 5000, 3), { ok: false, short: 5000 });
+  assert.deepEqual(checkout(s, { mi: 2 }, 20000, 5000), { ok: false, short: 5000 });
   assert.equal(stockOf(s, 'mi'), 5);
-  assert.equal(checkout(s, { mi: 2 }, 20000, 10000, 3).tip, 2000);
-  assert.equal(s.money, money + 12000);
+  assert.equal(checkout(s, { mi: 2 }, 20000, 10000).ok, true);
+  assert.equal(s.money, money + 10000);
   assert.equal(stockOf(s, 'mi'), 3);
   assert.equal(s.reputation, 0); // phải đủ 3 khách mới được 1 uy tín
-  checkout(s, { mi: 1 }, 10000, 5000, 3);
-  checkout(s, { mi: 1 }, 10000, 5000, 3);
+  checkout(s, { mi: 1 }, 10000, 5000);
+  checkout(s, { mi: 1 }, 10000, 5000);
   assert.equal(s.reputation, 1);
 });
 
 test('thối dư thì tiệm chịu', () => {
   const s = stocked({ mi: 5 });
   const money = s.money;
-  checkout(s, { mi: 1 }, 10000, 7000, 3);
+  checkout(s, { mi: 1 }, 10000, 7000);
   assert.equal(s.money, money + 3000);
 });
 
@@ -76,7 +76,7 @@ test('cứ 3 lượt mua thiếu đồ thì mất 1 uy tín', () => {
   const customer = { wants: { mi: 1, sua: 1 }, tolerance: 1.5 };
   const got = shopFor(s, customer);
   assert.equal(lacksGoods(customer, got), true);
-  const sell = () => checkout(s, got.basket, 10000, 10000 - basketTotal(s, got.basket), 30, true);
+  const sell = () => checkout(s, got.basket, 10000, 10000 - basketTotal(s, got.basket), true);
   assert.equal(sell().penalized, false);
   assert.equal(sell().penalized, false);
   assert.equal(s.reputation, 5);

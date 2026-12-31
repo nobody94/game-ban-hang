@@ -51,7 +51,6 @@ button:disabled { opacity: .45; cursor: default; }
 .dong-hang button { width: 32px; height: 32px; background: #e6d5a8; }
 .su-kien { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: #f7e6b5; font-size: 13px; font-weight: 600; }
 .dong-hang button.xep { width: 64px; background: #f2c14e; color: #2b1d0c; }
-.dong-hang button.giam { width: 84px; }
 .the .dong-hang button.rong { width: 92px; padding: 0; }
 .dong-hang input { width: 48px; height: 28px; text-align: center; font-size: 14px; border: 1px solid #cbb592; border-radius: 8px; }
 h3 { margin: 14px 0 4px; font-size: 14px; }
