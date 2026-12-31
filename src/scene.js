@@ -274,6 +274,11 @@ for (const [node, area] of [[veg, 'rau'], [freezerGroup, 'dong'], [coolerA, 'mat
 const counterGroup = group(2.7, 0, 1.2);
 counter(counterGroup);
 
+// Quầy thu ngân thứ hai, chỉ hiện sau khi mua
+const counter2Group = group(4.5, 0, 3.5);
+counter(counter2Group);
+counter2Group.visible = false;
+
 basket(group(-2.15, 0, 4.4, 0.15));
 const stock = group(5.0, 0, 0.3);
 stock.visible = false;
@@ -366,6 +371,14 @@ function createWorker(key, home, facing) {
   const wayBack = () => (at ? [...(PATHS[at]?.slice(0, -1).reverse() ?? []), AISLE] : []);
   return {
     person,
+    // Đổi chỗ đứng khi quầy đổi hướng. Đang đi hay đang ở kệ thì lúc về mới sang chỗ mới.
+    move(spot, angle) {
+      home = spot;
+      facing = angle;
+      if (at || [...walkers].some((w) => w.person === person)) return;
+      person.position.set(home[0], 0, home[1]);
+      person.rotation.y = facing;
+    },
     // Ra chỗ thùng lấy hàng rồi bê tới kệ
     async fetchToShelf(area) {
       await walk(person, [...wayBack(), BOXES]);
@@ -376,7 +389,7 @@ function createWorker(key, home, facing) {
     },
     async goHome() {
       if (!at) return;
-      const route = [...wayBack(), home];
+      const route = [...wayBack(), ...(vertical && home[0] > 3 && home[1] < 2 ? [[3.6, -1]] : []), home];
       at = null;
       await walk(person, route);
       person.rotation.y = facing;
@@ -393,11 +406,12 @@ export function setOwner(key) {
 }
 
 // Chỗ đứng của từng nhân viên
-const POSTS = { thuNgan: [[1.35, 0.3], 0.4], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[5.1, 2.4], -0.4] };
+const POSTS = { thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[5.1, 2.4], -0.4] };
 const hired = {};
 export function setStaff(staff) {
   for (const [key, [spot, facing]] of Object.entries(POSTS)) {
-    if (staff[key] && !hired[key]) hired[key] = createWorker(key, spot, facing);
+    // Thu ngân quầy 2 mặc đồ giống thu ngân quầy 1
+    if (staff[key] && !hired[key]) hired[key] = createWorker(key === 'thuNgan2' ? 'thuNgan' : key, spot, facing);
     else if (!staff[key] && hired[key]) {
       hired[key].dismiss();
       delete hired[key];
@@ -405,6 +419,32 @@ export function setStaff(staff) {
   }
 }
 export const worker = (key) => hired[key];
+
+// Vị trí quầy và người đứng quầy. mot: một quầy. doc: hai quầy xoay dọc (tiệm nhỏ). doi: hai quầy ngang hàng (tiệm to).
+const LAYOUTS = {
+  mot: { turn: 0, desks: [[2.7, 1.2], [6.2, 2.4]], owner: [[2.5, 0.25], 0.25], thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2] },
+  doc: { turn: -Math.PI / 2, desks: [[2.7, 0.85], [2.7, 3.65]], owner: [[3.65, 0.5], -1.4], thuNgan: [[3.65, 1.5], -1.57], thuNgan2: [[3.65, 3.65], -1.57] },
+  doi: { turn: 0, desks: [[2.2, 2.4], [6.2, 2.4]], owner: [[2.0, 1.45], 0.25], thuNgan: [[0.9, 1.5], 0.4], thuNgan2: [[6.2, 1.45], 0.2] },
+};
+let vertical = false;
+export function setCounters(name) {
+  vertical = name === 'doc';
+  const second = name !== 'mot';
+  const layout = LAYOUTS[name];
+  [counterGroup, counter2Group].forEach((g, i) => {
+    g.position.set(layout.desks[i][0], 0, layout.desks[i][1]);
+    g.rotation.y = layout.turn;
+  });
+  counter2Group.visible = second;
+  ['Quầy thu ngân', 'Quầy thu ngân 2'].forEach((name, i) => {
+    const label = labels.find((l) => l.text === name);
+    label.pos.set(layout.desks[i][0], 0.9, layout.desks[i][1]);
+  });
+  labels.find((l) => l.text === 'Quầy thu ngân 2').el.hidden = !second;
+  owner?.move(...layout.owner);
+  hired.thuNgan?.move(...layout.thuNgan);
+  hired.thuNgan2?.move(...layout.thuNgan2);
+}
 
 // Bấm vào kệ trong cảnh
 let onShelf = () => {};
@@ -520,6 +560,7 @@ const labels = [
   ['Gạo, mì, bánh', -5.5, 2.3, -1.6, 'ke'],
   ['Rau củ', -3.9, 1.4, 3.7, 'rau'],
   ['Quầy thu ngân', 2.7, 0.9, 1.2],
+  ['Quầy thu ngân 2', 4.5, 0.9, 3.5],
   ['Hàng mới về', 5.0, 1.4, 0.3],
 ].map(([text, x, y, z, area]) => {
   const el = document.createElement('span');
@@ -571,17 +612,30 @@ export function setExtraShelves(list) {
 
 // Tiệm mở rộng thì khung nhìn lệch sang phải cho vừa phần mới
 let expanded = false;
+let level = 0; // số lần đã mở rộng
 export function setExpanded(value) {
   if (value) scene.add(annex);
   else scene.remove(annex);
-  if (value === expanded) return;
-  expanded = value;
-  const shift = value ? 0.75 : 0;
+  if (value > 1) scene.add(annex2);
+  else scene.remove(annex2);
+  if (value === level) return;
+  level = value;
+  expanded = value > 0;
+  const shift = value * 0.75;
   camera.position.set(20 + shift, 17, 20 - shift);
   camera.lookAt(shift, 1.2, -shift);
   resize();
 }
 scene.remove(annex);
+
+// Gian mở rộng lần hai, nối tiếp bên phải gian thứ nhất
+const annex2 = group(3, 0, 0);
+for (const part of annex.children) annex2.add(part.clone());
+for (const x of [7.2, 8.4]) {
+  cyl(annex2, 0.26, 0.2, 0.45, '#a8623c', x, 0.23, -4.5);
+  ball(annex2, 0.42, '#4f7a3a', x, 0.8, -4.5);
+}
+scene.remove(annex2);
 
 // Tủ đông chỉ có trong tiệm sau khi nâng cấp. Gỡ khỏi cảnh để không bấm trúng được.
 export function setFreezer(owned) {
@@ -590,6 +644,7 @@ export function setFreezer(owned) {
   labels.find((l) => l.area === 'dong').el.hidden = !owned;
 }
 setFreezer(false);
+labels.find((l) => l.text === 'Quầy thu ngân 2').el.hidden = true;
 
 export function setShelfHints(countOf) {
   for (const { el, text, area } of [...labels, ...extras]) {
@@ -616,7 +671,7 @@ function render() {
 // Khung nhìn luôn chứa trọn căn phòng, kể cả màn hình dọc.
 function resize() {
   const aspect = innerWidth / innerHeight;
-  const halfH = Math.max(6.9, (expanded ? 9.7 : 8.6) / aspect);
+  const halfH = Math.max(6.9, [8.6, 9.7, 11.2][level] / aspect);
   Object.assign(camera, { left: -halfH * aspect, right: halfH * aspect, top: halfH, bottom: -halfH });
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);

@@ -17,6 +17,11 @@ export const BIG_SHELF = 30;
 // Mở rộng tiệm: kho thêm chỗ và đặt được thêm kệ mới
 export const EXPAND_PRICE = 1_200_000;
 export const EXPAND_STORE = 100;
+// Mở rộng lần hai (phải mở rộng lần một trước): thêm kho và thêm chỗ cho khách
+export const EXPAND2_PRICE = 2_500_000;
+export const EXPAND2_CUSTOMERS = 3;
+// Quầy thu ngân thứ hai, phải thuê thêm thu ngân đứng quầy thì khách mới ra đó
+export const COUNTER_PRICE = 1_500_000;
 // Nâng cấp chỗ chứa, mỗi nơi một lần riêng. Nâng cấp kệ, tủ thì chỉ bày được nhiều hơn.
 // prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm mỗi cấp.
 export const STORE_UPGRADES = {
@@ -36,7 +41,7 @@ export const NEW_SHELVES = {
 export const newShelfOf = (goodKey) => Object.keys(NEW_SHELVES).find((key) => NEW_SHELVES[key].goods.includes(goodKey));
 export const hasArea = (state, area) => (NEW_SHELVES[area] ? state.extra.includes(area) : area !== 'dong' || state.freezer);
 export const capacityOf = (state, room) => CAPACITY[room] + state.store[room] * STORE_UPGRADES[room].extra
-  + (room === 'kho' && state.expanded ? EXPAND_STORE : 0)
+  + (room === 'kho' ? (Number(state.expanded) + Number(state.expanded2)) * EXPAND_STORE : 0)
   + (room === 'lanh' && state.freezer ? FREEZER_ROOM : 0);
 export const STORAGE_NAMES = { kho: 'Kho đồ khô', lanh: 'Kho lạnh' };
 
@@ -185,7 +190,7 @@ export const emptyStats = () => ({ revenue: 0, spent: 0, served: 0, lost: 0 });
 
 export function newGame() {
   return {
-    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, extra: [], stock: [], orders: [],
+    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, expanded2: false, counter2: false, extra: [], stock: [], orders: [],
     reputation: 0, trust: 0, shortage: 0, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
@@ -222,12 +227,12 @@ export const atDoor = (state, goodKey) => Math.min(state.incoming[goodKey] ?? 0,
 export const inStore = (state, goodKey) => inBoxes(state, goodKey) - atDoor(state, goodKey);
 export const doorKeys = (state) => Object.keys(GOODS).filter((key) => atDoor(state, key) > 0);
 export const putAway = (state, goodKey) => { delete state.incoming[goodKey]; };
-// Nhân viên xếp kệ chỉ lấy hàng ra khi món trên kệ còn dưới mức này (phần của sức bày)
+// Hàng đã cất kho thì nhân viên chỉ lấy ra khi món trên kệ còn dưới mức này (phần của sức bày)
 export const RESTOCK_AT = 0.3;
 export const lowShelf = (state, goodKey) => onShelf(state, goodKey) < shelfMax(state, goodKey) * RESTOCK_AT;
-// Hàng mới về mà kệ chưa cần xếp thì nhân viên cất vào kho. Trả về true nếu có cất.
+// Hàng mới về mà kệ đã đầy thì nhân viên cất vào kho. Trả về true nếu có cất.
 export function stowExtra(state) {
-  const keys = doorKeys(state).filter((key) => !lowShelf(state, key));
+  const keys = doorKeys(state).filter((key) => onShelf(state, key) >= shelfMax(state, key));
   keys.forEach((key) => putAway(state, key));
   return keys.length > 0;
 }
@@ -255,21 +260,35 @@ export const areaOf = (goodKey) => Object.keys(AREAS).find((area) => AREAS[area]
 // Số món trong thùng còn xếp được lên kệ này
 export const waiting = (state, area) => AREAS[area].goods
   .reduce((sum, key) => sum + Math.max(0, Math.min(inBoxes(state, key), shelfMax(state, key) - onShelf(state, key))), 0);
-// Kệ có món sắp vơi mà trong thùng còn hàng thì nhân viên ra xếp
-export const needsStaff = (state, area) => AREAS[area].goods
-  .some((key) => lowShelf(state, key) && inBoxes(state, key) > 0);
+// Nhân viên ra xếp khi có hàng mới về mà kệ còn chỗ, hoặc món sắp vơi mà trong kho còn hàng
+export const needsStaff = (state, area) => AREAS[area].goods.some((key) => (lowShelf(state, key) && inBoxes(state, key) > 0)
+  || (atDoor(state, key) > 0 && onShelf(state, key) < shelfMax(state, key)));
+// Món sắp vơi thì châm đầy, món còn lại chỉ xếp phần hàng mới về
+export function staffShelve(state, area) {
+  for (const key of AREAS[area].goods) {
+    if (lowShelf(state, key)) shelve(state, key);
+    else {
+      const n = Math.min(atDoor(state, key), shelfMax(state, key) - onShelf(state, key));
+      if (n <= 0) continue;
+      state.incoming[key] = atDoor(state, key) - n;
+      state.shelf[key] = onShelf(state, key) + n;
+    }
+  }
+}
 export const shelveArea = (state, area) => AREAS[area].goods.reduce((sum, key) => sum + shelve(state, key), 0);
 
 // Nhân viên: lương trả cuối ngày, mở khi uy tín từng đạt mức `need`
 export const STAFF = {
   thuNgan: { name: 'Thu ngân', job: 'Tự tính tiền và thối tiền.', wage: 120_000, need: 5 },
-  xepKe: { name: 'Xếp kệ', job: 'Món nào trên kệ còn dưới 30% thì tự lấy hàng mới về, hàng trong kho ra xếp. Hàng chưa cần bày thì cất vào kho.', wage: 100_000, need: 5 },
+  thuNgan2: { name: 'Thu ngân quầy 2', job: 'Đứng quầy thứ hai, tự tính tiền và thối tiền.', wage: 120_000, need: 5 },
+  xepKe: { name: 'Xếp kệ', job: 'Hàng mới về thì xếp ngay lên kệ, kệ đầy thì cất kho. Món trên kệ còn dưới 30% thì lấy trong kho ra xếp.', wage: 100_000, need: 5 },
   giaoHang: { name: 'Giao nhận', job: 'Đầu ngõ giao nhanh gấp đôi, kho tổng bớt 1 ngày.', wage: 80_000, need: 15 },
 };
 export const wagesDue = (state) => Object.keys(state.staff).reduce((sum, key) => sum + STAFF[key].wage, 0);
 
 export function hire(state, key) {
   if (state.staff[key]) return fail('Đã thuê rồi.');
+  if (key === 'thuNgan2' && !state.counter2) return fail('Cần mở quầy thu ngân thứ 2 trước.');
   if (state.best < STAFF[key].need) return fail(`Cần uy tín ★ ${STAFF[key].need}.`);
   if (state.money < STAFF[key].wage) return fail('Không đủ tiền trả lương.');
   state.staff[key] = true;
@@ -296,11 +315,25 @@ function payRent(state) {
   return { paid, debt: state.debt };
 }
 
-// Chỗ đã dùng trong kho: hàng trong thùng và hàng đang trên đường. Hàng đã bày lên kệ không tính.
-export function used(state, room) {
-  const inStock = Object.keys(GOODS).reduce((sum, key) => sum + (roomOf(key) === room ? inBoxes(state, key) : 0), 0);
-  return state.orders.reduce((sum, order) => sum + Object.entries(order.items)
-    .reduce((n, [key, qty]) => n + (roomOf(key) === room ? qty : 0), 0), inStock);
+const ordered = (state, goodKey) => state.orders.reduce((sum, order) => sum + (order.items[goodKey] ?? 0), 0);
+const goodsIn = (room) => Object.keys(GOODS).filter((key) => roomOf(key) === room);
+// Số món đang có (trong kho, trên kệ) và đang giao
+export const used = (state, room) => goodsIn(room)
+  .reduce((sum, key) => sum + stockOf(state, key) + ordered(state, key), 0);
+// Tổng chỗ chứa: kho cộng với chỗ bày trên kệ của những món đã mở
+export const roomTotal = (state, room) => goodsIn(room)
+  .reduce((sum, key) => sum + (isUnlocked(state, key) || stockOf(state, key) ? shelfMax(state, key) : 0), capacityOf(state, room));
+// Số chỗ kho phải chứa khi đã bày đầy kệ. Kệ của món nào chỉ đỡ được cho món đó.
+const storeNeeded = (state, room, adding) => goodsIn(room).reduce((sum, key) => sum
+  + Math.max(0, stockOf(state, key) + ordered(state, key) + (adding[key] ?? 0) - shelfMax(state, key)), 0);
+
+// Số món này còn đặt thêm được, khi trong đơn đã có sẵn các món khác (items)
+export function maxOrder(state, goodKey, items = {}) {
+  const room = roomOf(goodKey);
+  const have = stockOf(state, goodKey) + ordered(state, goodKey);
+  const shelf = shelfMax(state, goodKey);
+  const others = storeNeeded(state, room, { ...items, [goodKey]: 0 }) - Math.max(0, have - shelf);
+  return Math.max(0, capacityOf(state, room) - others + shelf - have);
 }
 
 const fail = (error) => ({ ok: false, error });
@@ -318,8 +351,8 @@ export function placeOrder(state, supplierKey, items) {
     if (!isUnlocked(state, key)) return fail(`${GOODS[key].name} chưa mở, cần thêm uy tín.`);
   }
   for (const storage of Object.keys(CAPACITY)) {
-    const adding = entries.reduce((n, [key, qty]) => n + (roomOf(key) === storage ? qty : 0), 0);
-    if (adding && used(state, storage) + adding > capacityOf(state, storage)) return fail(`${STORAGE_NAMES[storage]} không đủ chỗ.`);
+    const adding = entries.some(([key]) => roomOf(key) === storage);
+    if (adding && storeNeeded(state, storage, items) > capacityOf(state, storage)) return fail(`${STORAGE_NAMES[storage]} và kệ không đủ chỗ.`);
   }
   const { total } = quote(supplierKey, items, state.day);
   if (total > state.money) return fail('Không đủ tiền.');
@@ -348,6 +381,8 @@ function upgrade(state, flag, price) {
 }
 export const buyFreezer = (state) => upgrade(state, 'freezer', FREEZER_PRICE);
 export const buyExpand = (state) => upgrade(state, 'expanded', EXPAND_PRICE);
+export const buyExpand2 = (state) => (state.expanded ? upgrade(state, 'expanded2', EXPAND2_PRICE) : fail('Cần mở rộng tiệm lần một trước.'));
+export const buyCounter = (state) => upgrade(state, 'counter2', COUNTER_PRICE);
 export function buyStore(state, storage) {
   const level = state.store[storage];
   if (level >= STORE_MAX) return fail(`${STORE_UPGRADES[storage].name} đã nâng cấp tối đa.`);
