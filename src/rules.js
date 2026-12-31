@@ -10,7 +10,9 @@ export const RENT_PENALTY = 1;
 // Kho lạnh chứa chung đồ tủ mát và tủ đông, có tủ đông thì rộng thêm FREEZER_ROOM
 export const CAPACITY = { kho: 100, lanh: 60 };
 export const FREEZER_ROOM = 30;
-export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' ? 'kho' : 'lanh');
+// Trứng và nước ngọt bày ở tủ mát nhưng lúc cất thì để kho đồ khô
+const DRY_STORED = ['trung', 'nuocNgot'];
+export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' || DRY_STORED.includes(goodKey) ? 'kho' : 'lanh');
 // Mỗi kệ, tủ nâng cấp riêng, tối đa 3 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 10 món
 export const BIG_PRICES = [250_000, 400_000, 600_000]; // giá từng cấp
 export const BIG_MAX = BIG_PRICES.length;
@@ -192,7 +194,7 @@ export const emptyStats = () => ({ revenue: 0, spent: 0, served: 0, lost: 0 });
 export function newGame() {
   return {
     day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, expanded2: false, counter2: false, extra: [], stock: [], orders: [],
-    reputation: 0, trust: 0, shortage: 0, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
+    reputation: 0, trust: 0, shortage: 0, walkouts: 0, tutorial: null, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
 

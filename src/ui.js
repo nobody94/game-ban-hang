@@ -4,13 +4,14 @@ import {
   STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, staffShelve, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
-  addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor,
+  addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
 } from './shop.js';
 import * as stage from './scene.js';
 import { showStart } from './start.js';
 import { runTutorial } from './tutorial.js';
 import * as sound from './sound.js';
 
+const PATIENCE = 45; // số giây khách chịu chờ, cả lúc xếp hàng lẫn lúc đợi tính tiền
 const SAVE_KEY = 'sieu-thi-mini';
 // Bản lưu tay, tách khỏi bản tự lưu để tải lại được
 const SLOT_KEY = 'sieu-thi-mini-luu';
@@ -557,10 +558,24 @@ async function serveCustomer(order) {
   // Xếp hàng ở quầy, người trước đi thì nhích lên
   const standing = () => queue()[Math.min(line.indexOf(customer), queue().length - 1)];
   line.push(customer);
+  customer.waited = 0; // số giây đứng chờ tới lượt, đếm ở đồng hồ game
   let spot = standing();
   await stage.walk(person, [...route.slice(0, -1).reverse(), spot]);
   for (;;) {
     if (gone()) return;
+    // Chờ tới lượt lâu quá thì bỏ về, không đợi nữa
+    if (line[0] !== customer && customer.waited >= PATIENCE && state.tutorial === null) {
+      line.splice(line.indexOf(customer), 1);
+      speak('Chờ lâu quá, thôi không mua nữa!');
+      giveUp();
+      renderBar();
+      save();
+      await wait(900);
+      if (gone()) return;
+      await stage.walk(person, [EXIT]);
+      if (!gone()) removeCustomer(customer);
+      return;
+    }
     const next = standing();
     if (next !== spot) {
       spot = next;
@@ -589,7 +604,7 @@ async function serveCustomer(order) {
   } else if (!(await (desk || state.staff.thuNgan ? cashier(basket, id, short) : askPayment(basket, id, short)))) {
     if (gone()) return;
     speak('Lâu quá, thôi không mua nữa!');
-    loseCustomer(state);
+    giveUp();
   } else {
     speak('Cảm ơn nhé!');
     sound.sale();
@@ -608,6 +623,10 @@ async function serveCustomer(order) {
 
 function warnShortage(result) {
   if (result.penalized) toast(`${SHORT_STEP} lượt khách mua thiếu đồ, mất 1 uy tín. Nhớ nhập thêm hàng.`);
+}
+
+function giveUp() {
+  if (walkOut(state)) toast(`${WALKOUT_STEP} khách chờ lâu bỏ về, mất 1 uy tín.`);
 }
 
 async function cashier(basket, id, short) {
@@ -889,6 +908,7 @@ $('dat').onclick = () => {
 // Đồng hồ chạy mỗi giây. Chỉ cập nhật chữ để không làm mất ô đang nhập.
 setInterval(() => {
   if (!started || paused || document.hidden || !$('tong-ket').hidden) return;
+  for (const line of lines) for (const customer of line.slice(1)) customer.waited += 1;
   if (state.time >= DAY_SECONDS) {
     if (open && !customers.size) closeShop();
     return;

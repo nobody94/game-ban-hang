@@ -84,6 +84,17 @@ export function addShortage(state) {
   return true;
 }
 
+// Khách chờ lâu quá bỏ về. Cứ WALKOUT_STEP lượt thì mất 1 uy tín, không bù được bằng khách hài lòng.
+export const WALKOUT_STEP = 3;
+export function walkOut(state) {
+  state.stats.lost += 1;
+  state.walkouts = (state.walkouts ?? 0) + 1;
+  if (state.walkouts < WALKOUT_STEP) return false;
+  state.walkouts = 0;
+  addReputation(state, -1);
+  return true;
+}
+
 // Thối thiếu thì không chốt được. Thối dư thì tiệm chịu phần dư.
 export function checkout(state, basket, paid, change, short = false) {
   const total = basketTotal(state, basket);

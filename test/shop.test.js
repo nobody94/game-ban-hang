@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { START_MONEY, newGame, nextDay, placeOrder, shelve, stockOf, tick } from '../src/rules.js';
-import { basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor } from '../src/shop.js';
+import { basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor, walkOut } from '../src/shop.js';
 
 const stocked = (items) => {
   const s = newGame();
@@ -92,4 +92,15 @@ test('thiếu số lượng tính là mua thiếu, chê đắt thì không', () 
   setPrice(s, 'gao', 90000);
   const dear = { wants: { mi: 1, gao: 1 }, tolerance: 1.5 };
   assert.equal(lacksGoods(dear, shopFor(s, dear)), false);
+});
+
+test('cứ 3 khách chờ lâu bỏ về thì mất 1 uy tín, khách hài lòng không bù được', () => {
+  const s = stocked({ mi: 5 });
+  s.reputation = 5;
+  assert.equal(walkOut(s), false);
+  checkout(s, { mi: 1 }, 10000, 5000);
+  assert.equal(walkOut(s), false);
+  assert.equal(walkOut(s), true);
+  assert.equal(s.reputation, 4);
+  assert.equal(s.stats.lost, 3);
 });

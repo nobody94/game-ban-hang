@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { roomOf,
   BIG_PRICES, maxOrder, buyExpand2, buyCounter, COUNTER_PRICE, buyBig, buyExpand, buyShelf, buyStore, stowExtra, atDoor, inStore, putAway, isUnlocked, migrate, capacityOf, shelfMax, eventFor, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue,
   CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, START_MONEY, SUPPLIERS,
   STAFF, hire, fire, AREAS, areaOf, shelveArea, waiting, SHELF_MAX, boxedKeys, inBoxes, onShelf, shelve, buyFreezer, newGame, nextDay, placeOrder, quote, stockOf, takeStock, tick, unitPrice, used,
@@ -445,4 +445,12 @@ test('mở rộng lần hai phải sau lần một, thêm chỗ kho', () => {
   buyExpand(s);
   assert.equal(buyExpand2(s).ok, true);
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 200);
+});
+
+test('trứng và nước ngọt cất ở kho đồ khô nhưng bày ở tủ mát', () => {
+  for (const key of ['trung', 'nuocNgot']) {
+    assert.equal(roomOf(key), 'kho');
+    assert.equal(GOODS[key].storage, 'mat');
+  }
+  assert.equal(roomOf('sua'), 'lanh');
 });
