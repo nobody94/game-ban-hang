@@ -149,3 +149,11 @@ h3:first-child { margin-top: 0; }
 #nhan span[class], #nhan span { cursor: default; }
 #nhan span.ten-chu { background: #fff3d6; color: #2b1d0c; font-weight: 700; }
 #nhan span.can-xep, #nhan span.can-cat { pointer-events: auto; cursor: pointer; background: #f2c14e; color: #2b1d0c; font-weight: 700; }
+
+/* Công tắc bán hay không ở mục Giá bán */
+.cong-tac { display: flex; align-items: center; gap: 4px; min-width: 62px; cursor: pointer; font-size: 12px; }
+.cong-tac input { appearance: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: #b9ab8c; position: relative; cursor: pointer; }
+.cong-tac input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.cong-tac input:checked { background: #4f6b45; }
+.cong-tac input:checked::after { left: 16px; }
+.dong-hang.tat-ban .ten { opacity: 0.55; }

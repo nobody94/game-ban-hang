@@ -261,10 +261,10 @@ for (const [g, kind] of [[coolerA, 'sua'], [coolerB, 'nuoc']]) {
 
 const food = group(-5.5, 0, -1.6, Math.PI / 2);
 shelf(food, 3.4, [
-  [goods.bao('#eae3d2'), goods.chai('#8a4a1f')],
+  [goods.hop('#c98a3a', 0.22, 0.2, 0.16), goods.hop('#7a4b2a', 0.22, 0.2, 0.16)],
   [goods.hop('#d9432f', 0.24, 0.18, 0.22), goods.hop('#f0a03a', 0.24, 0.18, 0.22), goods.hop('#3c8a52', 0.24, 0.18, 0.22)],
   [goods.hop('#7a4b2a', 0.22, 0.2, 0.16), goods.hop('#c98a3a', 0.22, 0.2, 0.16), goods.hop('#7a4b2a', 0.22, 0.2, 0.16)],
-], [['gao', 'nuocMam'], ['mi', 'mi', 'mi'], ['banh', 'banh', 'banh']]);
+], [['banh', 'banh'], ['mi', 'mi', 'mi'], ['banh', 'banh', 'banh']]);
 
 const veg = group(-3.9, 0, 3.7);
 vegStand(veg);
@@ -300,10 +300,7 @@ box(annex, 3, 0.22, 0.05, '#9a7448', 7.5, 0.11, -4.98);
 // Chưa mở rộng thì chỉ có một kệ, đặt ở mép phải của phòng chính. Mở rộng lần hai thì dời ra gian ngoài cùng.
 const extraSpots = (level) => (level ? [-4.55, -2.35, -0.15].map((z) => [level > 1 ? 10.75 : 7.75, z]) : [[4.7, -1.8]]);
 const EXTRA_LOOKS = {
-  dauAn: goods.chai('#e8b62c'), keo: goods.hop('#f2c230', 0.24, 0.28, 0.08),
-  bimBim: goods.hop('#e8552f', 0.24, 0.28, 0.08), tra: goods.hop('#3c8a52'), dauGoi: goods.chai('#7b4fb0'),
-  suaTam: goods.chai('#2f9c95'), kemDanhRang: goods.hop('#e8e8ee', 0.12, 0.34, 0.1),
-  botGiat: goods.bao('#3a78c2'), giayVeSinh: goods.cuon('#f7f5ef'),
+  bimBim: goods.hop('#e8552f', 0.24, 0.28, 0.08),
 };
 function buildExtra(keys, [x, z]) {
   const g = group(x, 0, z);
@@ -579,7 +576,7 @@ const labels = [
   ['Thịt, cá', -3.7, 1.7, -4.35, 'dong'],
   ['Trứng, sữa', 2.55, 3.2, -4.45, 'mat'],
   ['Nước ngọt', 4.45, 3.2, -4.45, 'mat'],
-  ['Gạo, mì, bánh', -5.5, 2.3, -1.6, 'ke'],
+  ['Mì, bánh mì', -5.5, 2.3, -1.6, 'ke'],
   ['Rau củ', -3.9, 1.4, 3.7, 'rau'],
   ['Quầy thu ngân', 2.7, 0.9, 1.2],
   ['Quầy thu ngân 2', 4.5, 0.9, 3.5],

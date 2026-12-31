@@ -1,7 +1,7 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
   BIG_PRICES, BIG_MAX, BIG_EXTRA, bigLevel, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, staffShelve, placeOrder, quote, stockOf, tick, unitPrice,
+  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
   addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
@@ -96,11 +96,15 @@ function clock() {
   return `${Math.floor(minutes / 60)}:${String(Math.floor(minutes / 10) * 10 % 60).padStart(2, '0')}`;
 }
 
+// 300 -> "5 phút", 95 -> "1 phút 35 giây"
+const duration = (seconds) => [seconds >= 60 && `${Math.floor(seconds / 60)} phút`,
+  (seconds % 60 || !seconds) && `${seconds % 60} giây`].filter(Boolean).join(' ');
+
 function when(order) {
   const days = order.day - state.day;
   if (days > 0) return days === 1 ? 'sáng mai' : `sau ${days} ngày`;
   if (order.time > DAY_SECONDS) return 'sáng mai';
-  return `còn ${Math.max(0, Math.ceil(order.time - state.time))} giây`;
+  return `còn ${duration(Math.max(0, Math.ceil(order.time - state.time)))}`;
 }
 
 function renderBar() {
@@ -140,8 +144,7 @@ function setQty(key, qty, input) {
 }
 
 // Mỗi ý một dòng (.ghi-hang giữ dấu xuống dòng)
-const goodNote = (key) => (GOODS[key].life ? `Hạn dùng ${GOODS[key].life} ngày\n` : '')
-  + `Trong kho ${inStore(state, key)} · trên kệ ${onShelf(state, key)}`
+const goodNote = (key) => `Trong kho ${inStore(state, key)} · trên kệ ${onShelf(state, key)}`
   + (atDoor(state, key) ? ` · mới về ${atDoor(state, key)}` : '');
 
 function goodRow(key) {
@@ -151,6 +154,10 @@ function goodRow(key) {
       el('div', { className: 'ten' }, good.name, el('small', { textContent: state.reputation < (UNLOCKS[key] ?? 0)
         ? `Mở khi uy tín đạt ★ ${UNLOCKS[key]}`
         : `Cần mua ${NEW_SHELVES[newShelfOf(key)].name.toLowerCase()} ở mục Nâng cấp` })));
+  }
+  if (state.off[key]) {
+    return el('div', { className: 'dong-hang khoa' },
+      el('div', { className: 'ten' }, good.name, el('small', { textContent: 'Đang tắt bán, bật lại ở mục Giá bán' })));
   }
   // Chỗ có thể đã bớt từ lúc chọn (vừa đặt đơn ở nơi khác)
   if (carts[supplier][key]) {
@@ -169,7 +176,7 @@ function goodRow(key) {
 
 function renderOrder(body) {
   const info = SUPPLIERS[supplier];
-  const eta = info.days === 0 ? `giao sau ${info.seconds} giây` : info.days === 1 ? 'giao sáng mai' : `giao sau ${info.days} ngày`;
+  const eta = `giao sau ${duration(info.seconds)}`;
   const today = eventFor(state.day);
   body.append(el('p', { className: 'su-kien', textContent: `Hôm nay: ${today.name}. ${today.note}` }));
   body.append(el('div', { className: 'noi' }, ...Object.entries(SUPPLIERS).map(([key, s]) => el('button', {
@@ -183,21 +190,30 @@ function renderOrder(body) {
     body.append(el('p', { className: 'ghi', textContent: 'Muốn nhập thịt, cá thì mua tủ đông ở mục Nâng cấp.' }));
   }
   const keys = info.sells.filter((key) => !needsFreezer(key));
-  keys.sort((a, b) => isUnlocked(state, b) - isUnlocked(state, a));
-  body.append(...keys.map(goodRow));
+  appendByTier(body, keys, goodRow);
+}
+
+// Xếp theo nhóm giá, mỗi nhóm một tiêu đề
+function appendByTier(body, keys, row) {
+  for (const tier of TIERS) {
+    const goods = tier.goods.filter((key) => keys.includes(key));
+    if (!goods.length) continue;
+    body.append(el('h3', { textContent: tier.need > state.reputation ? `${tier.name} · mở ở ★ ${tier.need}` : tier.name }));
+    body.append(...goods.map(row));
+  }
 }
 
 // ---- Tab giá bán ----
 function renderPrices(body) {
-  body.append(el('p', { className: 'ghi', textContent: 'Giá cao lời nhiều, nhưng quá khoảng 1,5 lần giá gốc là khách dễ chê đắt.' }));
-  for (const key of Object.keys(GOODS).filter((k) => isUnlocked(state, k))) {
+  body.append(el('p', { className: 'ghi', textContent: 'Giá cao lời nhiều, nhưng quá khoảng 1,6 lần giá gốc là khách dễ chê đắt.' }));
+  appendByTier(body, Object.keys(GOODS).filter((k) => isUnlocked(state, k)), (key) => {
     const value = el('strong', { className: 'gia' });
     const note = el('small');
     const show = () => {
       const price = basePrice(state, key);
       const ratio = price / GOODS[key].price;
       value.textContent = money(price);
-      const verdict = ratio <= 1 ? 'không lời' : ratio <= 1.35 ? '' : ratio <= 1.85 ? 'hơi cao' : 'quá đắt';
+      const verdict = ratio <= 1 ? 'không lời' : ratio <= 1.6 ? '' : ratio <= 1.95 ? 'hơi cao' : 'quá đắt';
       note.textContent = `Giá gốc: ${money(GOODS[key].price)}${verdict ? ` · ${verdict}` : ''}`;
     };
     const step = (text, d) => el('button', {
@@ -205,9 +221,20 @@ function renderPrices(body) {
       onclick: () => { setPrice(state, key, basePrice(state, key) + d); show(); save(); },
     });
     show();
-    body.append(el('div', { className: 'dong-hang' },
-      el('div', { className: 'ten' }, GOODS[key].name, note), step('−', -500), value, step('+', 500)));
-  }
+    const toggle = el('input', { type: 'checkbox', role: 'switch', checked: isSelling(state, key), ariaLabel: `Bán ${GOODS[key].name}` });
+    toggle.addEventListener('change', () => {
+      const result = setSelling(state, key, toggle.checked);
+      if (!result.ok) { toggle.checked = true; toast(result.error); return; }
+      // Đơn đang chọn dở không giữ món đã tắt
+      if (!toggle.checked) for (const cart of Object.values(carts)) delete cart[key];
+      render();
+      renderBar();
+      save();
+    });
+    return el('div', { className: `dong-hang${state.off[key] ? ' tat-ban' : ''}` },
+      el('div', { className: 'ten' }, GOODS[key].name, note), step('−', -500), value, step('+', 500),
+      el('label', { className: 'cong-tac' }, toggle, el('span', { textContent: state.off[key] ? 'Tắt' : 'Bán' })));
+  });
 }
 
 // ---- Tab đơn đang giao và kho ----
@@ -233,7 +260,7 @@ function renderDoor(body) {
     const full = onShelf(state, key) >= shelfMax(state, key);
     body.append(el('div', { className: 'dong-hang' },
       el('div', { className: 'ten' }, `${GOODS[key].name} x${atDoor(state, key)}`,
-        el('small', { textContent: full ? 'Kệ đã đầy' : claimed(area) ? 'Đang xếp lên kệ' : '' })),
+        el('small', { textContent: state.off[key] ? 'Đang tắt bán' : full ? 'Kệ đã đầy' : claimed(area) ? 'Đang xếp lên kệ' : '' })),
       el('button', { className: 'xep', textContent: 'Lên kệ', disabled: full || claimed(area), onclick: () => { restock(area); render(); } }),
       el('button', { className: 'xep', textContent: 'Vào kho', onclick: () => { putAway(state, key); render(); save(); } })));
   }
@@ -259,14 +286,10 @@ function renderStock(body) {
     const keys = goods.filter((key) => stockOf(state, key));
     if (!keys.length) body.append(el('p', { className: 'ghi', textContent: 'Trống.' }));
     for (const key of keys) {
-      const dates = state.stock.filter((l) => l.good === key && l.expires !== null).map((l) => l.expires);
-      const left = dates.length ? Math.min(...dates) - state.day : null;
-      const warn = left === null ? '' : left <= 1 ? 'có lô hỏng vào sáng mai' : `lô cũ nhất còn ${left} ngày`;
       body.append(el('div', { className: 'dong-hang' },
         el('div', { className: 'ten' }, GOODS[key].name,
           el('small', { textContent: `Trong kho ${inStore(state, key)}${atDoor(state, key) ? ` + mới về ${atDoor(state, key)}` : ''}` }),
-          el('small', { textContent: `Trên kệ ${onShelf(state, key)}` }),
-          el('small', { textContent: warn })),
+          el('small', { textContent: `Trên kệ ${onShelf(state, key)}` })),
         el('strong', { textContent: stockOf(state, key) })));
       // Hàng đã cất kho thì lấy ra xếp kệ ngay tại đây
       if (inStore(state, key)) {
@@ -355,7 +378,7 @@ function renderShelfUpgrades(body) {
 function renderShopUpgrades(body) {
   upgradeRow(body, {
     name: 'Tủ đông', price: FREEZER_PRICE, owned: state.freezer, buy: buyFreezer,
-    note: `Thêm tủ đông vào tiệm, được nhập thịt và cá. Kho lạnh chứa thêm ${FREEZER_ROOM} món.`,
+    note: `Thêm tủ đông vào tiệm, được nhập thịt và cá (mở ở uy tín ★ ${UNLOCKS.thit}). Kho lạnh chứa thêm ${FREEZER_ROOM} món.`,
     done: () => { toast('Đã lắp tủ đông, giờ nhập được thịt và cá.'); stage.setFreezer(true); },
   });
   body.append(el('h3', { textContent: 'Nâng cấp chỗ chứa' }));
@@ -377,7 +400,7 @@ function renderShopUpgrades(body) {
   body.append(el('h3', { textContent: 'Mở rộng tiệm' }));
   upgradeRow(body, {
     name: 'Nâng cấp diện tích', price: EXPAND_PRICE, owned: state.expanded, buy: buyExpand,
-    note: `Tiệm rộng hơn: đặt được 3 kệ mới thay vì 1, kho thêm ${EXPAND_STORE} chỗ.`,
+    note: `Tiệm rộng hơn: kho thêm ${EXPAND_STORE} chỗ.`,
     done: () => toast('Đã mở rộng tiệm.'),
   });
 
@@ -386,7 +409,7 @@ function renderShopUpgrades(body) {
     note: `Thêm một gian nữa: kho thêm ${EXPAND_STORE} chỗ, tiệm chứa thêm ${EXPAND2_CUSTOMERS} khách cùng lúc.`,
     done: () => toast('Đã mở rộng tiệm thêm một gian.'),
   });
-  body.append(el('h3', { textContent: `Kệ mới: ${state.extra.length}/${shelfSlots(state)}` }));
+  body.append(el('h3', { textContent: 'Kệ mới' }));
   for (const [key, shelf] of Object.entries(NEW_SHELVES)) {
     const need = Math.min(...shelf.goods.map((good) => UNLOCKS[good] ?? 0));
     upgradeRow(body, {
@@ -395,7 +418,6 @@ function renderShopUpgrades(body) {
       done: () => toast(`Đã thêm ${shelf.name.toLowerCase()}.`),
     });
   }
-  if (!state.expanded) body.append(el('p', { className: 'ghi', textContent: 'Muốn đặt đủ 3 kệ thì mở rộng tiệm.' }));
 }
 
 // Nhân viên xếp kệ tự tìm kệ còn hàng trong thùng
@@ -410,7 +432,8 @@ async function autoStock() {
   };
   stow();
   if (stockerArea) return;
-  const next = () => Object.keys(AREAS).find((area) => !jobs.includes(area) && needsStaff(state, area));
+  const next = () => Object.keys(AREAS).find((area) => !jobs.includes(area) && needsStaff(state, area))
+    ?? spareArea(state, jobs);
   let area = next();
   if (!area) return;
   while (area && stage.worker('xepKe') === helper) {
@@ -419,7 +442,7 @@ async function autoStock() {
     await helper.fetchToShelf(area);
     await wait(1500);
     if (stage.worker('xepKe') !== helper) break;
-    staffShelve(state, area);
+    shelveArea(state, area);
     stockerArea = null;
     stow();
     if (tab === 'kho' && !$('bang').hidden) render();
@@ -812,14 +835,13 @@ function closeShop() {
 
 function startNextDay() {
   $('tong-ket').hidden = true;
-  const { spoiled, arrived, quit, rent, goals, matured } = nextDay(state);
+  const { arrived, quit, rent, goals, matured } = nextDay(state);
   if (goals) toast(`Đạt ${goals} mục tiêu, thưởng ${money(goals * GOAL_REWARD)}.`);
   toast(`${eventFor(state.day).name}: ${eventFor(state.day).note}`);
   for (const key of quit) toast(`Không đủ tiền trả lương, ${STAFF[key].name.toLowerCase()} đã nghỉ.`);
   stage.setStaff(state.staff);
   if (matured.amount) toast(`Đã rút được ${money(matured.amount + matured.interest)} tiền gửi (lãi ${money(matured.interest)}).`);
   if (rent.debt) toast(`Đóng tiền thuê thiếu ${money(rent.debt)}, ghi nợ sang hôm sau, mất ${RENT_PENALTY} uy tín.`);
-  for (const lot of spoiled) toast(`Bỏ ${lot.qty} ${GOODS[lot.good].name} đã hỏng.`);
   announce(arrived);
   // Cạn cả tiền lẫn hàng thì được cho mượn để chơi tiếp
   if (state.money + state.bank + lockedTotal(state) < 50000 && !state.stock.length && !state.orders.length) {

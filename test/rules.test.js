@@ -1,55 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomOf,
+import { roomOf, TIERS, readSave, isSelling, setSelling,
   BIG_PRICES, maxOrder, buyExpand2, buyCounter, COUNTER_PRICE, buyBig, buyExpand, buyShelf, buyStore, stowExtra, atDoor, inStore, putAway, isUnlocked, migrate, capacityOf, shelfMax, eventFor, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue,
   CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, START_MONEY, SUPPLIERS,
   STAFF, hire, fire, AREAS, areaOf, shelveArea, waiting, SHELF_MAX, boxedKeys, inBoxes, onShelf, shelve, buyFreezer, newGame, nextDay, placeOrder, quote, stockOf, takeStock, tick, unitPrice, used,
 } from '../src/rules.js';
 
+// Đủ uy tín để mọi món đã mở
+const opened = () => ({ ...newGame(), reputation: 30, best: 30 });
 test('mọi mặt hàng đều có ít nhất một nơi bán', () => {
   const sold = new Set(Object.values(SUPPLIERS).flatMap((s) => s.sells));
   assert.deepEqual([...sold].sort(), Object.keys(GOODS).sort());
 });
 
 test('nơi xa rẻ hơn nhưng phí ship cao hơn', () => {
-  assert.equal(unitPrice('dauNgo', 'gao'), 18000);
-  assert.equal(unitPrice('cho', 'gao'), 15300);
-  assert.equal(unitPrice('khoTong', 'gao'), 12600);
-  assert.deepEqual(quote('khoTong', { gao: 10 }), { goods: 126000, ship: 40000, total: 166000 });
+  assert.equal(unitPrice('dauNgo', 'banh'), 5000);
+  assert.equal(unitPrice('cho', 'banh'), 4300);
+  assert.deepEqual(quote('cho', { rau: 10 }), { goods: 34000, ship: 15000, total: 49000 });
 });
 
 test('đơn nhỏ mua gần lợi hơn, đơn lớn mua xa lợi hơn', () => {
-  assert.ok(quote('dauNgo', { mi: 30 }).total < quote('khoTong', { mi: 30 }).total);
-  assert.ok(quote('khoTong', { mi: 100 }).total < quote('dauNgo', { mi: 100 }).total);
+  assert.ok(quote('dauNgo', { rau: 5 }).total < quote('cho', { rau: 5 }).total);
+  assert.ok(quote('cho', { rau: 100 }).total < quote('dauNgo', { rau: 100 }).total);
 });
 
-test('đặt hàng trừ tiền ngay, đầu ngõ giao sau 60 giây', () => {
-  const s = newGame();
+test('đặt hàng trừ tiền ngay, đầu ngõ giao sau 10 giây', () => {
+  const s = opened();
   assert.equal(placeOrder(s, 'dauNgo', { mi: 10 }).ok, true);
-  assert.equal(s.money, START_MONEY - 40000); // đầu ngõ miễn phí ship
-  tick(s, 59);
+  assert.equal(s.money, START_MONEY - 80000); // đầu ngõ miễn phí ship
+  tick(s, 9);
   assert.equal(stockOf(s, 'mi'), 0);
   tick(s, 1);
   assert.equal(stockOf(s, 'mi'), 10);
 });
 
-test('chợ giao sáng hôm sau, kho tổng giao sau 3 ngày', () => {
-  const s = newGame();
-  placeOrder(s, 'cho', { gao: 5 });
-  placeOrder(s, 'khoTong', { mi: 20 });
-  tick(s, DAY_SECONDS);
-  assert.equal(stockOf(s, 'gao'), 0);
-  nextDay(s);
-  assert.equal(stockOf(s, 'gao'), 5);
-  nextDay(s);
-  assert.equal(stockOf(s, 'mi'), 0);
-  nextDay(s);
-  assert.equal(stockOf(s, 'mi'), 20);
+test('chợ đầu mối giao sau 5 phút, bán cả hàng khô và hàng mát', () => {
+  const s = opened();
+  assert.equal(placeOrder(s, 'cho', { rau: 5, mi: 3, sua: 2 }).ok, true);
+  tick(s, 299);
+  assert.equal(stockOf(s, 'rau'), 0);
+  tick(s, 1);
+  assert.deepEqual(['rau', 'mi', 'sua'].map((key) => stockOf(s, key)), [5, 3, 2]);
+});
+
+test('bản lưu còn đơn kho tổng thì vẫn nhận được hàng', () => {
+  const s = migrate({ ...newGame(), orders: [{ supplier: 'khoTong', items: { mi: 4 }, day: 1, time: 30 }] });
+  assert.equal(s.orders[0].supplier, 'cho');
+  tick(s, 30);
+  assert.equal(stockOf(s, 'mi'), 4);
 });
 
 test('đơn đầu ngõ đặt sát giờ đóng cửa thì sáng mai về', () => {
-  const s = newGame();
-  tick(s, DAY_SECONDS - 10);
+  const s = opened();
+  tick(s, DAY_SECONDS - 5);
   placeOrder(s, 'dauNgo', { mi: 3 });
   tick(s, 60);
   assert.equal(stockOf(s, 'mi'), 0);
@@ -58,20 +61,20 @@ test('đơn đầu ngõ đặt sát giờ đóng cửa thì sáng mai về', () 
 });
 
 test('đơn sai thì bị từ chối và không mất tiền', () => {
-  const s = newGame();
+  const s = opened();
   assert.match(placeOrder(s, 'dauNgo', { thit: 1 }).error, /không bán/);
   assert.match(placeOrder(s, 'cho', { thit: 1 }).error, /tủ đông/);
   assert.equal(placeOrder(s, 'dauNgo', { mi: 0 }).ok, false);
   assert.equal(placeOrder(s, 'dauNgo', { mi: 1.5 }).ok, false);
   assert.equal(placeOrder(s, 'dauNgo', {}).ok, false);
   s.money = 100_000;
-  assert.match(placeOrder(s, 'khoTong', { gao: 100 }).error, /Không đủ tiền/);
+  assert.match(placeOrder(s, 'dauNgo', { banh: 100 }).error, /Không đủ tiền/);
   assert.equal(s.money, 100_000);
   assert.equal(s.orders.length, 0);
 });
 
 test('hàng đang giao cũng chiếm chỗ trong kho', () => {
-  const s = newGame();
+  const s = opened();
   // Kho lạnh 60, cộng 20 chỗ bày sữa trên kệ
   assert.equal(placeOrder(s, 'dauNgo', { sua: CAPACITY.lanh + SHELF_MAX }).ok, true);
   assert.equal(used(s, 'lanh'), CAPACITY.lanh + SHELF_MAX);
@@ -80,38 +83,30 @@ test('hàng đang giao cũng chiếm chỗ trong kho', () => {
 });
 
 test('mua tủ đông rồi mới nhập được thịt cá', () => {
-  const s = newGame();
+  const s = opened();
   assert.equal(buyFreezer(s).ok, true);
   assert.equal(s.money, START_MONEY - FREEZER_PRICE);
   assert.equal(placeOrder(s, 'cho', { thit: 2, ca: 2 }).ok, true);
   assert.equal(buyFreezer(s).ok, false);
 });
 
-test('rau để được 2 ngày rồi hỏng', () => {
-  const s = newGame();
-  placeOrder(s, 'dauNgo', { rau: 4 });
+test('hàng không có hạn dùng, lô về trước bán trước', () => {
+  const s = opened();
+  placeOrder(s, 'dauNgo', { rau: 5 });
   tick(s, 60);
-  assert.equal(nextDay(s).spoiled.length, 0);
-  assert.equal(stockOf(s, 'rau'), 4);
-  assert.equal(nextDay(s).spoiled[0].qty, 4);
-  assert.equal(stockOf(s, 'rau'), 0);
-});
-
-test('bán hàng lấy lô sắp hỏng trước', () => {
-  const s = newGame();
-  placeOrder(s, 'dauNgo', { sua: 5 });
+  for (let i = 0; i < 10; i++) nextDay(s);
+  assert.equal(stockOf(s, 'rau'), 5);
+  placeOrder(s, 'dauNgo', { rau: 5 });
   tick(s, 60);
-  nextDay(s);
-  placeOrder(s, 'dauNgo', { sua: 5 });
-  tick(s, 60);
-  assert.equal(takeStock(s, 'sua', 7), true);
-  assert.deepEqual(s.stock, [{ good: 'sua', qty: 3, expires: 9 }]);
-  assert.equal(takeStock(s, 'sua', 4), false);
-  assert.equal(stockOf(s, 'sua'), 3);
+  assert.equal(takeStock(s, 'rau', 7), true);
+  assert.deepEqual(s.stock, [{ good: 'rau', qty: 3 }]);
+  assert.equal(takeStock(s, 'rau', 4), false);
+  const old = migrate({ ...newGame(), stock: [{ good: 'sua', qty: 2, expires: 1 }] });
+  assert.deepEqual(old.stock, [{ good: 'sua', qty: 2 }]);
 });
 
 test('hàng về nằm trong thùng, xếp mới lên kệ và kệ có giới hạn', () => {
-  const s = newGame();
+  const s = opened();
   placeOrder(s, 'dauNgo', { mi: SHELF_MAX + 5 });
   assert.equal(shelve(s, 'mi'), 0);
   tick(s, 60);
@@ -124,20 +119,9 @@ test('hàng về nằm trong thùng, xếp mới lên kệ và kệ có giới h
   assert.equal(inBoxes(s, 'mi'), 5);
 });
 
-test('hàng hỏng thì biến mất khỏi kệ', () => {
-  const s = newGame();
-  placeOrder(s, 'dauNgo', { rau: 4 });
-  tick(s, 60);
-  shelve(s, 'rau');
-  nextDay(s);
-  nextDay(s);
-  assert.equal(onShelf(s, 'rau'), 0);
-  assert.equal(inBoxes(s, 'rau'), 0);
-});
-
 test('mỗi món thuộc đúng một kệ, xếp kệ nào chỉ đầy kệ đó', () => {
   assert.deepEqual(Object.values(AREAS).flatMap((a) => a.goods).sort(), Object.keys(GOODS).sort());
-  const s = newGame();
+  const s = opened();
   placeOrder(s, 'dauNgo', { mi: 4, sua: 6 });
   tick(s, 60);
   assert.equal(waiting(s, 'mat'), 6);
@@ -161,35 +145,34 @@ test('thuê nhân viên cần uy tín, lương trả cuối ngày', () => {
 });
 
 test('cho nghỉ vẫn trả lương hôm đó', () => {
-  const s = newGame();
+  const s = opened();
   s.best = 5;
   hire(s, 'thuNgan');
   fire(s, 'thuNgan');
   assert.equal(s.money, START_MONEY - STAFF.thuNgan.wage);
 });
 
-test('có giao nhận thì hàng về nhanh hơn', () => {
-  const s = newGame();
+test('có giao nhận thì hàng về nhanh gấp đôi', () => {
+  const s = opened();
   s.best = 15;
   hire(s, 'giaoHang');
   placeOrder(s, 'dauNgo', { mi: 1 });
-  placeOrder(s, 'khoTong', { gao: 1 });
-  tick(s, 30);
+  placeOrder(s, 'cho', { rau: 1 });
+  tick(s, 5);
   assert.equal(stockOf(s, 'mi'), 1);
-  nextDay(s);
-  nextDay(s);
-  assert.equal(stockOf(s, 'gao'), 1);
+  tick(s, 145);
+  assert.equal(stockOf(s, 'rau'), 1);
 });
 
 test('mỗi ngày đóng một phần tiền thuê', () => {
-  const s = newGame();
+  const s = opened();
   assert.deepEqual(nextDay(s).rent, { paid: RENT, debt: 0 });
   nextDay(s);
   assert.equal(s.money, START_MONEY - RENT * 2);
 });
 
 test('đóng thiếu tiền thuê thì ghi nợ và mất uy tín', () => {
-  const s = newGame();
+  const s = opened();
   Object.assign(s, { money: 10000, reputation: 8 });
   assert.deepEqual(nextDay(s).rent, { paid: 10000, debt: RENT - 10000 });
   assert.equal(s.money, 0);
@@ -202,7 +185,7 @@ test('đóng thiếu tiền thuê thì ghi nợ và mất uy tín', () => {
 });
 
 test('bản lưu cũ đã mua máy tính tiền thì được trả lại tiền', () => {
-  const s = migrate({ ...newGame(), register: true });
+  const s = migrate({ ...opened(), register: true });
   assert.equal(s.money, START_MONEY + 300_000);
   assert.equal('register' in s, false);
 });
@@ -219,7 +202,7 @@ test('đạt mục nào được thưởng mục đó', () => {
 });
 
 test('mỗi kệ, tủ nâng cấp riêng', () => {
-  const s = newGame();
+  const s = opened();
   s.money = 3_000_000;
   assert.equal(buyBig(s, 'mat').ok, true);
   assert.equal(buyBig(s, 'mat').ok, true);
@@ -236,34 +219,56 @@ test('mỗi kệ, tủ nâng cấp riêng', () => {
 });
 
 test('món mở khóa sau phải mua đúng kệ mới bày được', () => {
-  const s = newGame();
-  s.money = 5_000_000;
-  s.reputation = 30;
-  assert.equal(isUnlocked(s, 'keo'), false);
-  assert.equal(buyBig(s, 'ngot').ok, false);
+  const s = opened();
+  s.money = 3_000_000;
+  assert.equal(isUnlocked(s, 'bimBim'), false);
+  assert.equal(shelfMax(s, 'bimBim'), 0);
   assert.equal(buyShelf(s, 'ngot').ok, true);
-  assert.equal(isUnlocked(s, 'keo'), true);
-  assert.equal(shelfMax(s, 'keo'), SHELF_MAX);
-  assert.equal(shelfMax(s, 'dauGoi'), 0);
-  assert.equal(buyShelf(s, 'tam').ok, false);
-  assert.equal(buyExpand(s).ok, true);
-  assert.equal(buyShelf(s, 'tam').ok, true);
-  assert.equal(buyShelf(s, 'tam').ok, false);
-  assert.equal(buyBig(s, 'tam').ok, true);
-  assert.equal(shelfMax(s, 'dauGoi'), 30);
-  assert.equal(shelfMax(s, 'keo'), SHELF_MAX);
+  assert.equal(buyShelf(s, 'ngot').ok, false);
+  assert.equal(isUnlocked(s, 'bimBim'), true);
+  assert.equal(shelfMax(s, 'bimBim'), SHELF_MAX);
 });
 
-test('bản lưu cũ đổi kệ phụ thành kệ mới', () => {
-  const s = migrate({ ...newGame(), money: 0, extra: ['mi', null], big: { doDung: true }, shelf: { dauGoi: 5 } });
-  assert.deepEqual(s.extra, ['ngot', 'tam']);
-  assert.equal(s.money, 300_000);
-  assert.equal(s.shelf.dauGoi, 5);
-  assert.equal(migrate({ ...newGame(), shelf: { dauGoi: 5 } }).shelf.dauGoi, 0);
+test('bản lưu cũ: kệ và hàng đã bỏ thì trả lại tiền', () => {
+  const s = migrate({
+    ...newGame(), money: 0, extra: ['ngot', 'tam'], big: { tam: 1 }, shelf: { dauGoi: 5, gao: 2 }, prices: { gao: 30000 },
+    stock: [{ good: 'gao', qty: 3, expires: null }, { good: 'mi', qty: 4, expires: null }],
+    orders: [{ supplier: 'dauNgo', items: { tra: 2 }, day: 1, time: 30 }],
+  });
+  assert.deepEqual(s.extra, ['ngot']);
+  assert.equal(s.money, 400_000 + 250_000 + 3 * 18000 + 2 * 20000);
+  assert.deepEqual(s.stock.map((lot) => lot.good), ['mi']);
+  assert.deepEqual(s.orders, []);
+  assert.deepEqual([s.shelf, s.prices, s.big], [{}, {}, {}]);
+  assert.equal(migrate(s).money, s.money); // tải lại không trả lần nữa
+});
+
+test('lúc mới chơi chỉ có rau, sữa, bánh mì', () => {
+  const s = newGame();
+  assert.deepEqual(Object.keys(GOODS).filter((key) => isUnlocked(s, key)), ['rau', 'banh', 'sua']);
+});
+
+test('tắt bán thì hàng trên kệ cất vào kho, không bày lại và khách không hỏi', () => {
+  const s = opened();
+  s.stock = [{ good: 'mi', qty: 10, expires: null }];
+  s.shelf.mi = 10;
+  assert.equal(setSelling(s, 'mi', false).ok, true);
+  assert.equal(isSelling(s, 'mi'), false);
+  assert.equal(shelve(s, 'mi'), 0);
+  assert.equal(inStore(s, 'mi'), 10);
+  assert.equal(setSelling(s, 'mi', true).ok, true);
+  assert.equal(shelve(s, 'mi'), 10);
+});
+
+test('phải bán ít nhất một món', () => {
+  const s = newGame();
+  assert.equal(setSelling(s, 'rau', false).ok, true);
+  assert.equal(setSelling(s, 'sua', false).ok, true);
+  assert.equal(setSelling(s, 'banh', false).ok, false);
 });
 
 test('nâng cấp kho đồ khô và kho lạnh riêng nhau', () => {
-  const s = newGame();
+  const s = opened();
   s.money = 4_000_000;
   assert.equal(buyStore(s, 'kho').ok, true);
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 100);
@@ -278,13 +283,13 @@ test('nâng cấp kho đồ khô và kho lạnh riêng nhau', () => {
 });
 
 test('bản lưu cũ giữ nguyên cấp kho đã nâng', () => {
-  assert.deepEqual(migrate({ ...newGame(), store: 2 }).store, { kho: 2, lanh: 2 });
-  assert.deepEqual(migrate({ ...newGame(), store: { kho: 1, mat: 0, dong: 3 } }).store, { kho: 1, lanh: 3 });
-  assert.deepEqual(migrate(newGame()).store, { kho: 0, lanh: 0 });
+  assert.deepEqual(migrate({ ...opened(), store: 2 }).store, { kho: 2, lanh: 2 });
+  assert.deepEqual(migrate({ ...opened(), store: { kho: 1, mat: 0, dong: 3 } }).store, { kho: 1, lanh: 3 });
+  assert.deepEqual(migrate(opened()).store, { kho: 0, lanh: 0 });
 });
 
 test('nhập hàng không quá tổng chỗ trong kho và trên kệ', () => {
-  const s = newGame();
+  const s = opened();
   const most = CAPACITY.kho + SHELF_MAX; // một món: cả kho cộng phần kệ của món đó
   assert.equal(placeOrder(s, 'dauNgo', { mi: most + 1 }).ok, false);
   assert.equal(placeOrder(s, 'dauNgo', { mi: most }).ok, true);
@@ -292,13 +297,13 @@ test('nhập hàng không quá tổng chỗ trong kho và trên kệ', () => {
   shelve(s, 'mi');
   assert.equal(used(s, 'kho'), most); // bày lên kệ không sinh thêm chỗ
   assert.equal(placeOrder(s, 'dauNgo', { mi: 1 }).ok, false);
-  assert.equal(placeOrder(s, 'dauNgo', { gao: SHELF_MAX }).ok, true);
-  assert.equal(placeOrder(s, 'dauNgo', { gao: 1 }).ok, false);
+  assert.equal(placeOrder(s, 'dauNgo', { banh: SHELF_MAX }).ok, true);
+  assert.equal(placeOrder(s, 'dauNgo', { banh: 1 }).ok, false);
 });
 
 test('hàng mới về chờ chọn lên kệ hay cất vào kho', () => {
-  const s = newGame();
-  placeOrder(s, 'dauNgo', { mi: 30, gao: 5 });
+  const s = opened();
+  placeOrder(s, 'dauNgo', { mi: 30, banh: 5 });
   tick(s, 60);
   assert.equal(atDoor(s, 'mi'), 30);
   assert.equal(inStore(s, 'mi'), 0);
@@ -307,29 +312,29 @@ test('hàng mới về chờ chọn lên kệ hay cất vào kho', () => {
   putAway(s, 'mi');
   assert.equal(atDoor(s, 'mi'), 0);
   assert.equal(inStore(s, 'mi'), 10);
-  assert.equal(atDoor(s, 'gao'), 5);
+  assert.equal(atDoor(s, 'banh'), 5);
 });
 
 test('nhân viên xếp kệ cất hàng dư vào kho khi kệ đầy', () => {
-  const s = newGame();
-  placeOrder(s, 'dauNgo', { mi: 30, gao: 5 });
+  const s = opened();
+  placeOrder(s, 'dauNgo', { mi: 30, banh: 5 });
   tick(s, 60);
   assert.equal(stowExtra(s), false);
   shelve(s, 'mi');
   assert.equal(stowExtra(s), true);
   assert.equal(inStore(s, 'mi'), 30 - SHELF_MAX);
-  assert.equal(atDoor(s, 'gao'), 5);
+  assert.equal(atDoor(s, 'banh'), 5);
 });
 
 test('bản lưu cũ có kệ lớn thì mọi kệ đều lớn', () => {
-  const s = migrate({ ...newGame(), bigShelf: true });
+  const s = migrate({ ...opened(), bigShelf: true });
   assert.equal(shelfMax(s, 'mi'), 30);
   assert.equal('bigShelf' in s, false);
-  assert.equal(shelfMax(migrate({ ...newGame(), big: { ke: true } }), 'mi'), 30);
+  assert.equal(shelfMax(migrate({ ...opened(), big: { ke: true } }), 'mi'), 30);
 });
 
 test('khách mua lô cũ hết trước rồi mới tới lô mới', () => {
-  const s = newGame();
+  const s = opened();
   placeOrder(s, 'dauNgo', { rau: 4 });
   tick(s, 60);
   nextDay(s);
@@ -344,9 +349,9 @@ test('khách mua lô cũ hết trước rồi mới tới lô mới', () => {
 
 test('sự kiện đổi giá đồ tươi theo ngày', () => {
   assert.equal(eventFor(1).fresh, 1);
-  assert.equal(unitPrice('dauNgo', 'rau', 3), 6400);
-  assert.equal(unitPrice('dauNgo', 'rau', 5), 10000);
-  assert.equal(unitPrice('dauNgo', 'gao', 3), 18000);
+  assert.equal(unitPrice('dauNgo', 'rau', 3), 3200);
+  assert.equal(unitPrice('dauNgo', 'rau', 5), 5000);
+  assert.equal(unitPrice('dauNgo', 'banh', 3), 5000);
 });
 
 test('mỗi phút 7 khách, mỗi điểm uy tín thêm 0,1', () => {
@@ -356,7 +361,7 @@ test('mỗi phút 7 khách, mỗi điểm uy tín thêm 0,1', () => {
 });
 
 test('tiền gửi đủ 3 ngày mới rút được, lãi cộng mỗi ngày', () => {
-  const s = newGame();
+  const s = opened();
   s.money = 5_000_000;
   assert.equal(deposit(s, 6_000_000).ok, false);
   assert.equal(deposit(s, -5).ok, false);
@@ -375,7 +380,7 @@ test('tiền gửi đủ 3 ngày mới rút được, lãi cộng mỗi ngày', 
 });
 
 test('thiếu tiền mặt thì tiền thuê lấy từ ngân hàng', () => {
-  const s = newGame();
+  const s = opened();
   Object.assign(s, { money: 0, bank: START_MONEY });
   assert.deepEqual(nextDay(s).rent, { paid: RENT, debt: 0 });
   assert.equal(s.money, 0);
@@ -383,25 +388,28 @@ test('thiếu tiền mặt thì tiền thuê lấy từ ngân hàng', () => {
 
 test('đọc file lưu: nhận bản lưu, bỏ file lạ', async () => {
   const { readSave } = await import('../src/rules.js');
-  const s = newGame();
+  const s = opened();
   s.money = 123000;
   assert.equal(readSave(JSON.stringify(s)).money, 123000);
   for (const bad of ['', 'abc', 'null', '{}', '[1]']) assert.equal(readSave(bad), null);
 });
 
 test('hàng trong kho đợi kệ dưới 30%, hàng mới về thì xếp ngay', async () => {
-  const { needsStaff, staffShelve, stowExtra } = await import('../src/rules.js');
-  const s = newGame();
+  const { needsStaff, spareArea, shelveArea, stowExtra } = await import('../src/rules.js');
+  const s = opened();
   s.stock = [{ good: 'mi', qty: 40, expires: null }];
   s.shelf.mi = 5; // 25% của 20
   assert.equal(needsStaff(s, 'ke'), true);
   s.shelf.mi = 10;
-  assert.equal(needsStaff(s, 'ke'), false); // hàng trong kho chưa cần lấy ra
+  assert.equal(needsStaff(s, 'ke'), false); // chưa gấp
+  assert.equal(spareArea(s), 'ke'); // nhưng rảnh thì vẫn châm
+  assert.equal(spareArea(s, ['ke']), null);
   s.incoming.mi = 4;
   assert.equal(stowExtra(s), false);
   assert.equal(needsStaff(s, 'ke'), true);
-  staffShelve(s, 'ke');
-  assert.equal(s.shelf.mi, 14); // chỉ xếp phần mới về
+  shelveArea(s, 'ke');
+  assert.equal(s.shelf.mi, 20);
+  assert.equal(spareArea(s), null); // kệ đầy thì nghỉ
   s.shelf.mi = 20;
   s.incoming.mi = 3;
   assert.equal(stowExtra(s), true); // kệ đầy thì cất kho
@@ -417,17 +425,17 @@ test('uy tín cao thì có thể 2-3 khách vào cùng lúc', () => {
 });
 
 test('số còn đặt được tính cả kệ và các món khác trong đơn', () => {
-  const s = newGame();
+  const s = opened();
   assert.equal(maxOrder(s, 'mi'), CAPACITY.kho + SHELF_MAX);
   assert.equal(maxOrder(s, 'mi', { mi: 999 }), CAPACITY.kho + SHELF_MAX);
-  assert.equal(maxOrder(s, 'gao', { mi: CAPACITY.kho + SHELF_MAX }), SHELF_MAX);
-  assert.equal(maxOrder(s, 'gao', { mi: 50 }), CAPACITY.kho - 30 + SHELF_MAX);
-  assert.equal(placeOrder(s, 'dauNgo', { mi: 50, gao: maxOrder(s, 'gao', { mi: 50 }) }).ok, true);
-  assert.equal(maxOrder(s, 'gao'), 0);
+  assert.equal(maxOrder(s, 'banh', { mi: CAPACITY.kho + SHELF_MAX }), SHELF_MAX);
+  assert.equal(maxOrder(s, 'banh', { mi: 50 }), CAPACITY.kho - 30 + SHELF_MAX);
+  assert.equal(placeOrder(s, 'dauNgo', { mi: 50, banh: maxOrder(s, 'banh', { mi: 50 }) }).ok, true);
+  assert.equal(maxOrder(s, 'banh'), 0);
 });
 
 test('quầy thu ngân thứ 2 mua một lần', () => {
-  const s = newGame();
+  const s = opened();
   s.money = COUNTER_PRICE * 2;
   assert.equal(buyCounter(s).ok, true);
   assert.equal(s.counter2, true);
@@ -435,11 +443,11 @@ test('quầy thu ngân thứ 2 mua một lần', () => {
   assert.equal(s.money, COUNTER_PRICE);
   s.best = 5;
   assert.equal(hire(s, 'thuNgan2').ok, true);
-  assert.equal(hire(Object.assign(newGame(), { best: 5 }), 'thuNgan2').ok, false);
+  assert.equal(hire(Object.assign(opened(), { best: 5 }), 'thuNgan2').ok, false);
 });
 
 test('mở rộng lần hai phải sau lần một, thêm chỗ kho', () => {
-  const s = newGame();
+  const s = opened();
   s.money = 10_000_000;
   assert.equal(buyExpand2(s).ok, false);
   buyExpand(s);
@@ -453,4 +461,25 @@ test('trứng và nước ngọt cất ở kho đồ khô nhưng bày ở tủ m
     assert.equal(GOODS[key].storage, 'mat');
   }
   assert.equal(roomOf('sua'), 'lanh');
+});
+
+test('mới chơi chỉ có nhóm giá thấp, uy tín cao thì mở nhóm đắt hơn', () => {
+  const open = (reputation) => {
+    const s = { ...newGame(), reputation, freezer: true, extra: ['ngot'] };
+    return Object.keys(GOODS).filter((key) => isUnlocked(s, key)).sort();
+  };
+  const names = (count) => TIERS.slice(0, count).flatMap((tier) => tier.goods).sort();
+  assert.deepEqual(open(0), names(1));
+  assert.deepEqual(open(10), names(2));
+  assert.deepEqual(open(25), names(3));
+  assert.deepEqual(names(3), Object.keys(GOODS).sort()); // món nào cũng thuộc một nhóm
+  const top = (tier) => Math.max(...tier.goods.map((key) => GOODS[key].price));
+  const bottom = (tier) => Math.min(...tier.goods.map((key) => GOODS[key].price));
+  for (let i = 1; i < TIERS.length; i++) assert.ok(bottom(TIERS[i]) > top(TIERS[i - 1]));
+});
+
+test('bản lưu theo bảng giá cũ thì bỏ giá tự đặt', () => {
+  const load = (data) => readSave(JSON.stringify({ day: 2, money: 1, ...data })).prices;
+  assert.deepEqual(load({ prices: { rau: 12000 } }), {});
+  assert.deepEqual(load({ prices: { rau: 7000 }, priceTable: 2 }), { rau: 7000 });
 });

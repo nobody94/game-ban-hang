@@ -2,9 +2,9 @@
 const STEPS = [
   { text: 'Bấm "Kho" để xem tiệm đang có gì.', target: '[data-open="kho"]',
     done: (g) => g.panel && g.tab === 'kho' },
-  { text: 'Kho đang trống. Bấm "Nhập hàng", chọn vài món ở Đại lý đầu ngõ (rau, mì, sữa...) rồi bấm "Đặt hàng".',
+  { text: 'Kho đang trống. Bấm "Nhập hàng", chọn vài món ở Đại lý đầu ngõ (rau, sữa, bánh mì) rồi bấm "Đặt hàng".',
     target: '[data-open="dat"], #dat', done: (g) => g.state.orders.length || g.state.stock.length },
-  { text: 'Chờ khoảng 1 phút cho hàng về. Xem tab "Đang giao" để biết còn bao lâu.',
+  { text: 'Chờ khoảng 10 giây cho hàng về. Xem tab "Đang giao" để biết còn bao lâu.',
     target: '[data-open="don"]', done: (g) => g.state.stock.length },
   { text: 'Hàng về còn nằm trong thùng. Bấm vào kệ (hoặc nhãn có chữ "xếp") để chủ tiệm ra lấy thùng và xếp.',
     target: '#nhan .can-xep', done: (g) => Object.values(g.state.shelf).some((n) => n > 0) },
@@ -15,7 +15,7 @@ const STEPS = [
     target: '#thoi', done: (g) => g.state.stats.served > 0 || g.state.day > 1 },
   { text: 'Giỏi lắm! Bấm "Đóng cửa" để xem tổng kết, rồi "Sang ngày mới".', target: '#mo, #sang-ngay',
     done: (g) => g.state.day > 1 },
-  { text: 'Chợ đầu mối và Kho tổng rẻ hơn nhưng ship cao và lâu hơn. Đơn lớn thì mua xa mới lời. Chúc buôn may bán đắt!' },
+  { text: 'Chợ đầu mối rẻ hơn nhưng tốn ship và lâu hơn. Đơn lớn thì mua ở chợ mới lời. Chúc buôn may bán đắt!' },
 ];
 
 let timer;
