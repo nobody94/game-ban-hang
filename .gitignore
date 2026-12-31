@@ -16,5 +16,7 @@ desktop.ini
 .vscode/
 .idea/
 
-# Cấu hình riêng trên máy của công cụ AI
-.claude/settings.local.json
+# File của Claude
+.claude/
+CLAUDE.md
+CLAUDE.local.md
