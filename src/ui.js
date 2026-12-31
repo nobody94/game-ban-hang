@@ -1,7 +1,7 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
   BIG_PRICES, BIG_MAX, BIG_EXTRA, bigLevel, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
+  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, newlyUnlocked, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
   addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
@@ -15,8 +15,6 @@ const PATIENCE = 45; // số giây khách chịu chờ, cả lúc xếp hàng l�
 const SAVE_KEY = 'sieu-thi-mini';
 // Bản lưu tay, tách khỏi bản tự lưu để tải lại được
 const SLOT_KEY = 'sieu-thi-mini-luu';
-// Đánh dấu vừa bấm tải, mở lại trang thì vào thẳng game
-const RESUME_KEY = 'sieu-thi-mini-vao-lai';
 const LOOKS = ['baCu', 'ongCu', 'beNa', 'beBin', 'vanPhong', 'chiHoa', 'coChin'];
 // Đường đi tới khu bày hàng, điểm cuối là chỗ đứng lấy hàng
 const ROUTES = {
@@ -107,7 +105,22 @@ function when(order) {
   return `còn ${duration(Math.max(0, Math.ceil(order.time - state.time)))}`;
 }
 
+// Đủ uy tín bán thêm món mới thì chỉ báo, chủ tiệm tự bật bán
+function announceUnlocks() {
+  const keys = newlyUnlocked(state);
+  if (!keys.length) return;
+  const names = keys.map((key) => GOODS[key].name.toLowerCase()).join(', ');
+  const needs = [
+    keys.some((key) => GOODS[key].storage === 'dong') && !state.freezer && 'tủ đông',
+    ...keys.map((key) => newShelfOf(key)).filter((shelf) => shelf && !state.extra.includes(shelf))
+      .map((shelf) => NEW_SHELVES[shelf].name.toLowerCase()),
+  ].filter(Boolean);
+  toast(`Bạn đã đủ uy tín để bán thêm ${names}. Bật bán ở mục Giá bán${needs.length ? ` (cần mua ${needs.join(', ')} trước)` : ''}.`);
+  save();
+}
+
 function renderBar() {
+  if (started) announceUnlocks();
   $('so-tien').textContent = money(state.money);
   $('ngay').textContent = `Ngày ${state.day} · ${state.time >= DAY_SECONDS ? 'hết giờ' : clock()}${paused ? ' · đang dừng' : ''}`;
   $('tam-dung').textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
@@ -157,7 +170,7 @@ function goodRow(key) {
   }
   if (state.off[key]) {
     return el('div', { className: 'dong-hang khoa' },
-      el('div', { className: 'ten' }, good.name, el('small', { textContent: 'Đang tắt bán, bật lại ở mục Giá bán' })));
+      el('div', { className: 'ten' }, good.name, el('small', { textContent: 'Chưa bán, bật bán ở mục Giá bán' })));
   }
   // Chỗ có thể đã bớt từ lúc chọn (vừa đặt đơn ở nơi khác)
   if (carts[supplier][key]) {
@@ -379,7 +392,7 @@ function renderShopUpgrades(body) {
   upgradeRow(body, {
     name: 'Tủ đông', price: FREEZER_PRICE, owned: state.freezer, buy: buyFreezer,
     note: `Thêm tủ đông vào tiệm, được nhập thịt và cá (mở ở uy tín ★ ${UNLOCKS.thit}). Kho lạnh chứa thêm ${FREEZER_ROOM} món.`,
-    done: () => { toast('Đã lắp tủ đông, giờ nhập được thịt và cá.'); stage.setFreezer(true); },
+    done: () => { toast('Đã lắp tủ đông. Bật bán thịt, cá ở mục Giá bán để nhập hàng.'); stage.setFreezer(true); },
   });
   body.append(el('h3', { textContent: 'Nâng cấp chỗ chứa' }));
   for (const [storage, { name, prices, extra }] of Object.entries(STORE_UPGRADES)) {
@@ -852,25 +865,13 @@ function startNextDay() {
   save();
 }
 
-// ---- Menu: lưu và tải ----
+// ---- Menu: lưu (tải lại thì ở màn hình chính) ----
 // Dùng chung lớp phủ với tổng kết ngày nên đồng hồ tạm dừng
 function showMenu() {
   const slot = load(SLOT_KEY);
   const note = el('p', { className: 'ghi', textContent: slot
     ? `Bản đã lưu: ngày ${slot.day}, ${money(slot.money)}.`
     : 'Chưa có bản lưu nào.' });
-  const loadButton = el('button', { className: 'phu', textContent: 'Tải game', disabled: !slot });
-  loadButton.onclick = () => {
-    if (loadButton.textContent === 'Tải game') {
-      loadButton.textContent = 'Bấm lần nữa để tải';
-      note.textContent = `Tiến trình hiện tại sẽ được thay bằng bản ngày ${slot.day}, ${money(slot.money)}.`;
-      return;
-    }
-    started = false; // không cho tự lưu ghi đè trước khi trang tải lại
-    localStorage.setItem(SAVE_KEY, localStorage.getItem(SLOT_KEY));
-    sessionStorage.setItem(RESUME_KEY, '1');
-    location.reload();
-  };
   const soundButton = el('button', { className: 'phu' });
   const label = () => { soundButton.textContent = sound.isMuted() ? 'Bật tiếng' : 'Tắt tiếng'; };
   soundButton.onclick = () => { sound.setMuted(!sound.isMuted()); label(); sound.bell(); };
@@ -889,8 +890,7 @@ function showMenu() {
         toast('Đã lưu game.');
       },
     }),
-    loadButton,
-    el('button', { className: 'phu', textContent: 'Xuất file để chơi máy khác', onclick: exportSave }),
+    el('button', { className: 'phu', textContent: 'Xuất file', onclick: exportSave }),
     soundButton,
     el('button', { className: 'phu', textContent: 'Về màn hình chính', onclick: () => { save(); location.reload(); } })));
   $('tong-ket').hidden = false;
@@ -978,7 +978,4 @@ stage.onShelfClick(restock);
 stage.onBoxesClick(() => openPanel('kho'));
 followBubble();
 renderBar();
-const resumed = sessionStorage.getItem(RESUME_KEY) && load();
-sessionStorage.removeItem(RESUME_KEY);
-if (resumed) begin(resumed);
-else showStart(load(), load(SLOT_KEY), (saved) => begin(saved), (choice) => begin({ ...newGame(), ...choice, tutorial: 0 }));
+showStart(load(), load(SLOT_KEY), (saved) => begin(saved), (choice) => begin({ ...newGame(), ...choice, tutorial: 0 }));

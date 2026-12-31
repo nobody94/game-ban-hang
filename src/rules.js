@@ -92,6 +92,17 @@ export function isUnlocked(state, goodKey) {
   return state.reputation >= (UNLOCKS[goodKey] ?? 0) && (!shelf || state.extra.includes(shelf));
 }
 
+// Món vừa đủ uy tín lần đầu: để tắt bán, chờ chủ tiệm tự bật. Trả về các món đó để báo, mỗi món chỉ một lần.
+export function newlyUnlocked(state) {
+  const keys = Object.keys(UNLOCKS).filter((key) => state.reputation >= UNLOCKS[key] && !state.announced.includes(key));
+  for (const key of keys) {
+    state.announced.push(key);
+    state.off[key] = true;
+    delete state.shelf[key];
+  }
+  return keys;
+}
+
 // Món đã mở và đang bật bán (công tắc ở mục Giá bán)
 export const isSelling = (state, goodKey) => isUnlocked(state, goodKey) && !state.off[goodKey];
 
@@ -201,7 +212,7 @@ export const emptyStats = () => ({ revenue: 0, spent: 0, served: 0, lost: 0 });
 export function newGame() {
   return {
     day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, expanded2: false, counter2: false, extra: [], stock: [], orders: [],
-    reputation: 0, trust: 0, shortage: 0, walkouts: 0, priceTable: 2, tutorial: null, best: 0, prices: {}, off: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
+    reputation: 0, trust: 0, shortage: 0, walkouts: 0, priceTable: 2, tutorial: null, best: 0, prices: {}, off: {}, announced: [], shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
 
@@ -490,7 +501,10 @@ export function readSave(text) {
     if (!Number.isInteger(data?.day) || !Number.isFinite(data.money)) return null;
     // Bảng giá đã đổi: giá bán tự đặt theo giá cũ thì bỏ, về giá mặc định
     if (data.priceTable !== 2) data.prices = {};
-    return migrate({ ...newGame(), ...data, priceTable: 2, stats: { ...emptyStats(), ...data.stats } });
+    const state = migrate({ ...newGame(), ...data, priceTable: 2, stats: { ...emptyStats(), ...data.stats } });
+    // Bản lưu cũ: món đã từng mở thì giữ nguyên công tắc đang có
+    if (!data.announced) state.announced = Object.keys(UNLOCKS).filter((key) => Math.max(state.best, state.reputation) >= UNLOCKS[key]);
+    return state;
   } catch {
     return null;
   }

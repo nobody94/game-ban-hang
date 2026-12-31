@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomOf, TIERS, readSave, isSelling, setSelling,
+import { roomOf, TIERS, readSave, isSelling, setSelling, newlyUnlocked,
   BIG_PRICES, maxOrder, buyExpand2, buyCounter, COUNTER_PRICE, buyBig, buyExpand, buyShelf, buyStore, stowExtra, atDoor, inStore, putAway, isUnlocked, migrate, capacityOf, shelfMax, eventFor, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue,
   CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, START_MONEY, SUPPLIERS,
   STAFF, hire, fire, AREAS, areaOf, shelveArea, waiting, SHELF_MAX, boxedKeys, inBoxes, onShelf, shelve, buyFreezer, newGame, nextDay, placeOrder, quote, stockOf, takeStock, tick, unitPrice, used,
@@ -482,4 +482,22 @@ test('bản lưu theo bảng giá cũ thì bỏ giá tự đặt', () => {
   const load = (data) => readSave(JSON.stringify({ day: 2, money: 1, ...data })).prices;
   assert.deepEqual(load({ prices: { rau: 12000 } }), {});
   assert.deepEqual(load({ prices: { rau: 7000 }, priceTable: 2 }), { rau: 7000 });
+});
+
+test('đủ uy tín thì món mới chưa bán cho tới khi bật', () => {
+  const s = newGame();
+  assert.deepEqual(newlyUnlocked(s), []);
+  s.reputation = 10;
+  assert.deepEqual(newlyUnlocked(s), ['mi', 'trung', 'nuocNgot', 'bimBim']);
+  assert.equal(isSelling(s, 'mi'), false);
+  setSelling(s, 'mi', true);
+  assert.deepEqual(newlyUnlocked(s), []);
+  assert.equal(isSelling(s, 'mi'), true);
+});
+
+test('bản lưu cũ giữ nguyên món đang bán', () => {
+  const { announced, ...old } = { ...newGame(), reputation: 12, best: 12 };
+  const s = readSave(JSON.stringify(old));
+  assert.deepEqual(newlyUnlocked(s), []);
+  assert.equal(isSelling(s, 'mi'), true);
 });
