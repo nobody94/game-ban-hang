@@ -1,10 +1,10 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
-  STORE_FRIDGE, BIG_PRICES, BIG_SHELF, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_PRICES, STORE_EXTRA, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, migrate, CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, expiring, onSale, toggleSale, SALE_RATE, areaOf, onShelf, shelveArea, waiting, customerGap, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, emptyStats, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, placeOrder, quote, stockOf, tick, unitPrice, used,
+  STORE_FRIDGE, BIG_PRICES, BIG_SHELF, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_PRICES, STORE_EXTRA, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
+  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, expiring, onSale, toggleSale, SALE_RATE, areaOf, onShelf, shelveArea, waiting, customerGap, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, placeOrder, quote, stockOf, tick, unitPrice, used,
 } from './rules.js';
 import {
-  addTrust, basePrice, basketTotal, checkout, customerPays, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor,
+  addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor,
 } from './shop.js';
 import * as stage from './scene.js';
 import { showStart } from './start.js';
@@ -65,13 +65,13 @@ function save() {
   if (started) localStorage.setItem(SAVE_KEY, JSON.stringify(state));
 }
 
-function load(key = SAVE_KEY) {
-  try {
-    const data = JSON.parse(localStorage.getItem(key));
-    return data ? migrate({ ...newGame(), ...data, stats: { ...emptyStats(), ...data.stats } }) : null;
-  } catch {
-    return null;
-  }
+const load = (key = SAVE_KEY) => readSave(localStorage.getItem(key));
+
+// Tải bản đang chơi thành file để mang sang máy khác
+function exportSave() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+  el('a', { href: url, download: `sieu-thi-mini-ngay-${state.day}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const listItems = (items) => Object.entries(items).map(([key, qty]) => `${GOODS[key].name} x${qty}`).join(', ');
@@ -238,6 +238,15 @@ function renderStock(body) {
           el('small', { textContent: `Trong kho ${inStore(state, key)} + trên kệ ${onShelf(state, key)}${atDoor(state, key) ? ` + mới về ${atDoor(state, key)}` : ''}` }),
           el('small', { textContent: warn })),
         el('strong', { textContent: stockOf(state, key) })));
+      // Hàng đã cất kho thì lấy ra xếp kệ ngay tại đây
+      if (inStore(state, key)) {
+        const area = areaOf(key);
+        body.lastChild.append(el('button', {
+          className: 'xep', textContent: claimed(area) ? 'Đang xếp' : 'Lên kệ',
+          disabled: claimed(area) || onShelf(state, key) >= shelfMax(state, key),
+          onclick: () => { restock(area); render(); },
+        }));
+      }
       if (expiring(state, key)) {
         body.lastChild.append(el('button', {
           className: 'xep giam', textContent: onSale(state, key) ? 'Bỏ giảm' : `Giảm ${Math.round((1 - SALE_RATE) * 100)}%`,
@@ -362,7 +371,7 @@ async function autoStock() {
   };
   stow();
   if (stockerArea) return;
-  const next = () => Object.keys(AREAS).find((area) => !jobs.includes(area) && waiting(state, area));
+  const next = () => Object.keys(AREAS).find((area) => !jobs.includes(area) && needsStaff(state, area));
   let area = next();
   if (!area) return;
   while (area && stage.worker('xepKe') === helper) {
@@ -374,6 +383,7 @@ async function autoStock() {
     shelveArea(state, area);
     stockerArea = null;
     stow();
+    if (tab === 'kho' && !$('bang').hidden) render();
     renderBar();
     save();
     area = next();
@@ -484,7 +494,11 @@ async function serveCustomer() {
   person.rotation.y = 2.6;
 
   const { basket, missing, expensive } = shopFor(state, shopper);
+  // Lúc hướng dẫn thì không phạt
+  const short = state.tutorial === null && lacksGoods(shopper, { basket, missing });
   const complaints = [
+    ...Object.entries(basket).filter(([key, qty]) => qty < shopper.wants[key])
+      .map(([key, qty]) => `chỉ còn ${qty} ${GOODS[key].name.toLowerCase()} thôi à?`),
     ...missing.map((key) => `hết ${GOODS[key].name.toLowerCase()} rồi à?`),
     ...expensive.map((key) => `${GOODS[key].name.toLowerCase()} đắt quá!`),
   ];
@@ -493,7 +507,7 @@ async function serveCustomer() {
 
   if (!Object.keys(basket).length) {
     loseCustomer(state);
-  } else if (!(await (state.staff.thuNgan ? cashier(basket, id) : askPayment(basket, id)))) {
+  } else if (!(await (state.staff.thuNgan ? cashier(basket, id, short) : askPayment(basket, id, short)))) {
     if (gone()) return;
     speak('Lâu quá, thôi không mua nữa!');
     loseCustomer(state);
@@ -512,18 +526,23 @@ async function serveCustomer() {
   nextIn = customerGap(state.reputation);
 }
 
-async function cashier(basket, id) {
+function warnShortage(result) {
+  if (result.penalized) toast(`${SHORT_STEP} lượt khách mua thiếu đồ, mất 1 uy tín. Nhớ nhập thêm hàng.`);
+}
+
+async function cashier(basket, id, short) {
   await wait(2500);
   if (id !== visit) return false;
   const total = basketTotal(state, basket);
   const paid = customerPays(total);
-  checkout(state, basket, paid, paid - total, Infinity);
+  const result = checkout(state, basket, paid, paid - total, Infinity, short);
   toast(`Thu ngân bán được ${money(total)}.`);
+  warnShortage(result);
   return true;
 }
 
 // Trả về true nếu thối tiền xong, false nếu khách hết kiên nhẫn
-function askPayment(basket, id) {
+function askPayment(basket, id, short) {
   const total = basketTotal(state, basket);
   const paid = customerPays(total);
   const change = paid - total; // tiền thối tính sẵn
@@ -553,9 +572,10 @@ function askPayment(basket, id) {
       el('button', {
         className: 'chinh', id: 'thoi', textContent: 'Đưa tiền thối',
         onclick: () => {
-          const result = checkout(state, basket, paid, change, seconds);
+          const result = checkout(state, basket, paid, change, seconds, short);
           if (result.tip) toast(`Nhanh tay, khách boa ${money(result.tip)}.`);
           toast(`Bán được ${money(result.total)}.`);
+          warnShortage(result);
           finish(true);
         },
       }),
@@ -750,6 +770,7 @@ function showMenu() {
       },
     }),
     loadButton,
+    el('button', { className: 'phu', textContent: 'Xuất file để chơi máy khác', onclick: exportSave }),
     soundButton,
     el('button', { className: 'phu', textContent: 'Về màn hình chính', onclick: () => { save(); location.reload(); } })));
   $('tong-ket').hidden = false;
@@ -835,4 +856,4 @@ renderBar();
 const resumed = sessionStorage.getItem(RESUME_KEY) && load();
 sessionStorage.removeItem(RESUME_KEY);
 if (resumed) begin(resumed);
-else showStart(load(), (saved) => begin(saved), (choice) => begin({ ...newGame(), ...choice, tutorial: 0 }));
+else showStart(load(), load(SLOT_KEY), (saved) => begin(saved), (choice) => begin({ ...newGame(), ...choice, tutorial: 0 }));

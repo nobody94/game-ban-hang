@@ -363,3 +363,24 @@ test('thiếu tiền mặt thì tiền thuê lấy từ ngân hàng', () => {
   assert.deepEqual(nextDay(s).rent, { paid: RENT, debt: 0 });
   assert.equal(s.money, 0);
 });
+
+test('đọc file lưu: nhận bản lưu, bỏ file lạ', async () => {
+  const { readSave } = await import('../src/rules.js');
+  const s = newGame();
+  s.money = 123000;
+  assert.equal(readSave(JSON.stringify(s)).money, 123000);
+  for (const bad of ['', 'abc', 'null', '{}', '[1]']) assert.equal(readSave(bad), null);
+});
+
+test('nhân viên chỉ xếp khi kệ còn dưới 30%', async () => {
+  const { needsStaff, stowExtra } = await import('../src/rules.js');
+  const s = newGame();
+  s.stock = [{ good: 'mi', qty: 40, expires: null }];
+  s.shelf.mi = 5; // 25% của 20
+  assert.equal(needsStaff(s, 'ke'), true);
+  s.shelf.mi = 6; // đúng 30% thì chưa cần
+  assert.equal(needsStaff(s, 'ke'), false);
+  s.incoming.mi = 10; // chưa cần bày thì cất vào kho
+  assert.equal(stowExtra(s), true);
+  assert.equal(s.incoming.mi, undefined);
+});

@@ -114,7 +114,7 @@ h3:first-child { margin-top: 0; }
 .muc-tieu .dat .tich { background: #4f8a4a; border-color: #4f8a4a; color: #fff; }
 .the h1, .the h2 { margin: 0; text-align: center; color: var(--tone, #3f5a37); }
 .the p { margin: 0; }
-.the form, #menu-dau { display: flex; flex-direction: column; gap: 10px; }
+.the form, #menu-dau, #menu-tai { display: flex; flex-direction: column; gap: 10px; }
 .the form > label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
 .the form > label input { font-size: 16px; padding: 8px; border: 1px solid #cbb592; border-radius: 8px; }
 .the button { padding: 11px; }

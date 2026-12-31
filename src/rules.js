@@ -175,7 +175,7 @@ export const emptyStats = () => ({ revenue: 0, tips: 0, spent: 0, served: 0, los
 export function newGame() {
   return {
     day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: 0, big: {}, expanded: false, extra: [], sale: {}, stock: [], orders: [],
-    reputation: 0, trust: 0, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
+    reputation: 0, trust: 0, shortage: 0, best: 0, prices: {}, shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
 
@@ -222,9 +222,12 @@ export const atDoor = (state, goodKey) => Math.min(state.incoming[goodKey] ?? 0,
 export const inStore = (state, goodKey) => inBoxes(state, goodKey) - atDoor(state, goodKey);
 export const doorKeys = (state) => Object.keys(GOODS).filter((key) => atDoor(state, key) > 0);
 export const putAway = (state, goodKey) => { delete state.incoming[goodKey]; };
-// Nhân viên xếp kệ: hàng mới về mà kệ đã đầy thì cất vào kho. Trả về true nếu có cất.
+// Nhân viên xếp kệ chỉ lấy hàng ra khi món trên kệ còn dưới mức này (phần của sức bày)
+export const RESTOCK_AT = 0.3;
+export const lowShelf = (state, goodKey) => onShelf(state, goodKey) < shelfMax(state, goodKey) * RESTOCK_AT;
+// Hàng mới về mà kệ chưa cần xếp thì nhân viên cất vào kho. Trả về true nếu có cất.
 export function stowExtra(state) {
-  const keys = doorKeys(state).filter((key) => onShelf(state, key) >= shelfMax(state, key));
+  const keys = doorKeys(state).filter((key) => !lowShelf(state, key));
   keys.forEach((key) => putAway(state, key));
   return keys.length > 0;
 }
@@ -252,12 +255,15 @@ export const areaOf = (goodKey) => Object.keys(AREAS).find((area) => AREAS[area]
 // Số món trong thùng còn xếp được lên kệ này
 export const waiting = (state, area) => AREAS[area].goods
   .reduce((sum, key) => sum + Math.max(0, Math.min(inBoxes(state, key), shelfMax(state, key) - onShelf(state, key))), 0);
+// Kệ có món sắp vơi mà trong thùng còn hàng thì nhân viên ra xếp
+export const needsStaff = (state, area) => AREAS[area].goods
+  .some((key) => lowShelf(state, key) && inBoxes(state, key) > 0);
 export const shelveArea = (state, area) => AREAS[area].goods.reduce((sum, key) => sum + shelve(state, key), 0);
 
 // Nhân viên: lương trả cuối ngày, mở khi uy tín từng đạt mức `need`
 export const STAFF = {
   thuNgan: { name: 'Thu ngân', job: 'Tự tính tiền và thối tiền.', wage: 120_000, need: 5 },
-  xepKe: { name: 'Xếp kệ', job: 'Tự xếp hàng lên kệ, kệ đầy thì cất vào kho.', wage: 100_000, need: 5 },
+  xepKe: { name: 'Xếp kệ', job: 'Món nào trên kệ còn dưới 30% thì tự lấy hàng mới về, hàng trong kho ra xếp. Hàng chưa cần bày thì cất vào kho.', wage: 100_000, need: 5 },
   giaoHang: { name: 'Giao nhận', job: 'Đầu ngõ giao nhanh gấp đôi, kho tổng bớt 1 ngày.', wage: 80_000, need: 15 },
 };
 export const wagesDue = (state) => Object.keys(state.staff).reduce((sum, key) => sum + STAFF[key].wage, 0);
@@ -392,6 +398,17 @@ export function migrate(state) {
   // Món chưa có kệ thì cất lại vào thùng
   for (const key of Object.keys(state.shelf)) state.shelf[key] = Math.min(state.shelf[key], shelfMax(state, key));
   return state;
+}
+
+// Đọc bản lưu (trong trình duyệt hoặc từ file). Không phải bản lưu thì trả về null.
+export function readSave(text) {
+  try {
+    const data = JSON.parse(text);
+    if (!Number.isInteger(data?.day) || !Number.isFinite(data.money)) return null;
+    return migrate({ ...newGame(), ...data, stats: { ...emptyStats(), ...data.stats } });
+  } catch {
+    return null;
+  }
 }
 
 // Nhập kho những đơn đã tới giờ, trả về danh sách đơn vừa về.

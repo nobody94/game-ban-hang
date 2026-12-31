@@ -76,8 +76,22 @@ export function loseCustomer(state) {
   addTrust(state, -1);
 }
 
+// Khách mua thiếu vì tiệm hết món hoặc không đủ số lượng. Chê đắt không tính.
+export const lacksGoods = (customer, { basket, missing }) => missing.length > 0
+  || Object.entries(basket).some(([key, qty]) => qty < customer.wants[key]);
+
+// Cứ SHORT_STEP lượt mua thiếu thì mất 1 uy tín. Trả về true nếu lượt này bị trừ.
+export const SHORT_STEP = 3;
+export function addShortage(state) {
+  state.shortage = (state.shortage ?? 0) + 1;
+  if (state.shortage < SHORT_STEP) return false;
+  state.shortage = 0;
+  addReputation(state, -1);
+  return true;
+}
+
 // Thối thiếu thì không chốt được. Thối dư thì tiệm chịu phần dư.
-export function checkout(state, basket, paid, change, seconds) {
+export function checkout(state, basket, paid, change, seconds, short = false) {
   const total = basketTotal(state, basket);
   const due = paid - total;
   if (change < due) return { ok: false, short: due - change };
@@ -88,6 +102,9 @@ export function checkout(state, basket, paid, change, seconds) {
   state.stats.revenue += total - extra;
   state.stats.tips += tip;
   state.stats.served += 1;
-  addTrust(state, 1);
-  return { ok: true, total, tip, extra };
+  // Mua thiếu thì khách không tính là hài lòng
+  let penalized = false;
+  if (short) penalized = addShortage(state);
+  else addTrust(state, 1);
+  return { ok: true, total, tip, extra, penalized };
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { START_MONEY, newGame, nextDay, placeOrder, shelve, stockOf, tick } from '../src/rules.js';
-import { basketTotal, checkout, customerPays, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor } from '../src/shop.js';
+import { basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor } from '../src/shop.js';
 
 const stocked = (items) => {
   const s = newGame();
@@ -68,4 +68,28 @@ test('mất khách giảm uy tín, sang ngày thì tính lại sổ', () => {
   assert.equal(s.stats.spent, START_MONEY - s.money);
   nextDay(s);
   assert.equal(s.stats.spent, 0);
+});
+
+test('cứ 3 lượt mua thiếu đồ thì mất 1 uy tín', () => {
+  const s = stocked({ mi: 10 });
+  s.reputation = 5;
+  const customer = { wants: { mi: 1, sua: 1 }, tolerance: 1.5 };
+  const got = shopFor(s, customer);
+  assert.equal(lacksGoods(customer, got), true);
+  const sell = () => checkout(s, got.basket, 10000, 10000 - basketTotal(s, got.basket), 30, true);
+  assert.equal(sell().penalized, false);
+  assert.equal(sell().penalized, false);
+  assert.equal(s.reputation, 5);
+  assert.equal(sell().penalized, true);
+  assert.equal(s.reputation, 4);
+  assert.equal(s.trust, 0); // mua thiếu không được cộng lượt hài lòng
+});
+
+test('thiếu số lượng tính là mua thiếu, chê đắt thì không', () => {
+  const s = stocked({ mi: 1, gao: 1 });
+  const few = { wants: { mi: 3 }, tolerance: 1.5 };
+  assert.equal(lacksGoods(few, shopFor(s, few)), true);
+  setPrice(s, 'gao', 90000);
+  const dear = { wants: { mi: 1, gao: 1 }, tolerance: 1.5 };
+  assert.equal(lacksGoods(dear, shopFor(s, dear)), false);
 });
