@@ -8,7 +8,7 @@ export const RENT = 80_000;
 export const RENT_PENALTY = 1;
 // Sức chứa của kho: chỉ tính hàng chưa bày lên kệ (kể cả hàng đang giao)
 // Kho lạnh chứa chung đồ tủ mát và tủ đông, có tủ đông thì rộng thêm FREEZER_ROOM
-export const CAPACITY = { kho: 100, lanh: 60 };
+export const CAPACITY = { kho: 100, lanh: 150 };
 export const FREEZER_ROOM = 30;
 // Trứng và nước ngọt bày ở tủ mát nhưng lúc cất thì để kho đồ khô
 const DRY_STORED = ['trung', 'nuocNgot'];
@@ -29,7 +29,7 @@ export const COUNTER_PRICE = 1_500_000;
 // prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm mỗi cấp.
 export const STORE_UPGRADES = {
   kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000], extra: 100 },
-  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000], extra: 45 },
+  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000], extra: 50 },
 };
 export const STORE_MAX = 3; // số cấp nâng được
 const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
@@ -388,6 +388,18 @@ export function placeOrder(state, supplierKey, items) {
     day: state.day,
     time: state.time + supplier.seconds / (fast ? 2 : 1),
   });
+  return { ok: true, total };
+}
+
+// Hủy đơn chưa về (đặt nhầm chỗ): trả lại đủ tiền hàng và tiền ship
+export function cancelOrder(state, order) {
+  const i = state.orders.indexOf(order);
+  if (i < 0) return fail('Hàng đã về, không hủy được.');
+  // Giá tính theo ngày đặt nên đúng bằng số đã trả
+  const { total } = quote(order.supplier, order.items, order.day);
+  state.orders.splice(i, 1);
+  state.money += total;
+  if (order.day === state.day) state.stats.spent = Math.max(0, state.stats.spent - total);
   return { ok: true, total };
 }
 

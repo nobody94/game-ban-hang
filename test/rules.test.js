@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomOf, TIERS, readSave, isSelling, setSelling, newlyUnlocked,
+import { roomOf, TIERS, readSave, isSelling, setSelling, newlyUnlocked, cancelOrder,
   BIG_PRICES, maxOrder, buyExpand2, buyCounter, COUNTER_PRICE, buyBig, buyExpand, buyShelf, buyStore, stowExtra, atDoor, inStore, putAway, isUnlocked, migrate, capacityOf, shelfMax, eventFor, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_MAX_INTEREST, GOALS, GOAL_REWARD, GOAL_REPUTATION, goalsDone, RENT, RENT_PENALTY, rentDue,
   CAPACITY, DAY_SECONDS, FREEZER_PRICE, GOODS, START_MONEY, SUPPLIERS,
   STAFF, hire, fire, AREAS, areaOf, shelveArea, waiting, SHELF_MAX, boxedKeys, inBoxes, onShelf, shelve, buyFreezer, newGame, nextDay, placeOrder, quote, stockOf, takeStock, tick, unitPrice, used,
@@ -277,9 +277,9 @@ test('nâng cấp kho đồ khô và kho lạnh riêng nhau', () => {
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 200);
   for (let i = 0; i < 3; i++) assert.equal(buyStore(s, 'lanh').ok, true);
   assert.equal(buyStore(s, 'lanh').ok, false);
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 135);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 150);
   s.freezer = true;
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 165);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 180);
 });
 
 test('bản lưu cũ giữ nguyên cấp kho đã nâng', () => {
@@ -511,4 +511,17 @@ test('món chưa bật bán vẫn nhập trữ được, không lên kệ', () =
   assert.equal(shelve(s, 'mi'), 0);
   setSelling(s, 'mi', true);
   assert.equal(shelve(s, 'mi'), 5);
+});
+
+test('hủy đơn chưa về thì nhận lại đủ tiền, hàng đã về thì không hủy được', () => {
+  const s = newGame();
+  const before = s.money;
+  placeOrder(s, 'cho', { rau: 10 });
+  const [order] = s.orders;
+  assert.equal(cancelOrder(s, order).ok, true);
+  assert.equal(s.money, before);
+  assert.equal(s.stats.spent, 0);
+  assert.equal(s.orders.length, 0);
+  assert.equal(cancelOrder(s, order).ok, false);
+  assert.equal(s.money, before);
 });
