@@ -1,6 +1,6 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
-  BIG_PRICES, BIG_SHELF, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
+  BIG_PRICES, BIG_MAX, BIG_EXTRA, bigLevel, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
   STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, staffShelve, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
@@ -338,12 +338,15 @@ function renderUpgrades(body) {
 // Chọn đúng kệ muốn nâng cấp, kể cả kệ mới mua thêm
 function renderShelfUpgrades(body) {
   body.append(el('p', { className: 'ghi', textContent: 'Muốn nâng cấp kệ, tủ nào thì bấm "Mua" ở dòng đó.' }));
-  for (const [area, price] of Object.entries(BIG_PRICES)) {
+  for (const [area, { name, goods }] of Object.entries(AREAS)) {
     if (!hasArea(state, area)) continue;
+    const level = bigLevel(state, area);
+    const now = SHELF_MAX + level * BIG_EXTRA;
     upgradeRow(body, {
-      name: `${AREAS[area].name} lớn`, price, owned: Boolean(state.big[area]), buy: (s) => buyBig(s, area),
-      note: `${AREAS[area].goods.length} loại hàng, mỗi loại bày ${BIG_SHELF} món thay vì ${SHELF_MAX}.`,
-      done: () => toast(`Đã nâng cấp ${AREAS[area].name.toLowerCase()}.`),
+      name: `${name} (cấp ${level}/${BIG_MAX})`, price: BIG_PRICES[Math.min(level, BIG_MAX - 1)], owned: level >= BIG_MAX,
+      buy: (s) => buyBig(s, area), times: `nâng được ${BIG_MAX} cấp`,
+      note: `${goods.length} loại hàng, mỗi loại đang bày được ${now} món${level < BIG_MAX ? `, nâng lên ${now + BIG_EXTRA}` : ''}.`,
+      done: () => toast(`Đã nâng cấp ${name.toLowerCase()}.`),
     });
   }
 }

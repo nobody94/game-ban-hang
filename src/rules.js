@@ -11,9 +11,10 @@ export const RENT_PENALTY = 1;
 export const CAPACITY = { kho: 100, lanh: 60 };
 export const FREEZER_ROOM = 30;
 export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' ? 'kho' : 'lanh');
-// Mỗi kệ, tủ nâng cấp riêng: mỗi loại hàng trên đó bày được 30 món thay vì 20
-export const BIG_PRICES = { rau: 250_000, ke: 250_000, mat: 250_000, dong: 250_000, ngot: 250_000, tam: 250_000, giat: 250_000 };
-export const BIG_SHELF = 30;
+// Mỗi kệ, tủ nâng cấp riêng, tối đa 3 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 10 món
+export const BIG_PRICES = [250_000, 400_000, 600_000]; // giá từng cấp
+export const BIG_MAX = BIG_PRICES.length;
+export const BIG_EXTRA = 10;
 // Mở rộng tiệm: kho thêm chỗ và đặt được thêm kệ mới
 export const EXPAND_PRICE = 1_200_000;
 export const EXPAND_STORE = 100;
@@ -212,11 +213,12 @@ export function stockOf(state, goodKey) {
 
 // Hàng về nằm trong thùng, phải xếp lên kệ thì khách mới mua được.
 export const SHELF_MAX = 20;
+export const bigLevel = (state, area) => Number(state.big[area] ?? 0);
 // Sức bày một loại hàng, chưa mua kệ thì không bày được
 export const shelfMax = (state, goodKey) => {
   const area = areaOf(goodKey);
   if (NEW_SHELVES[area] && !state.extra.includes(area)) return 0;
-  return state.big[area] ? BIG_SHELF : SHELF_MAX;
+  return SHELF_MAX + bigLevel(state, area) * BIG_EXTRA;
 };
 export const onShelf = (state, goodKey) => state.shelf[goodKey] ?? 0;
 export const inBoxes = (state, goodKey) => stockOf(state, goodKey) - onShelf(state, goodKey);
@@ -399,10 +401,11 @@ function pay(state, price) {
 }
 // area: một khóa trong AREAS
 export function buyBig(state, area) {
-  if (state.big[area]) return fail('Đã mua rồi.');
+  const level = bigLevel(state, area);
+  if (level >= BIG_MAX) return fail('Đã nâng cấp tối đa.');
   if (!hasArea(state, area)) return fail(area === 'dong' ? 'Cần có tủ đông trước.' : 'Cần mua kệ này trước.');
-  const result = pay(state, BIG_PRICES[area]);
-  if (result.ok) state.big[area] = true;
+  const result = pay(state, BIG_PRICES[level]);
+  if (result.ok) state.big[area] = level + 1;
   return result;
 }
 export function buyShelf(state, key) {
@@ -416,8 +419,8 @@ export function buyShelf(state, key) {
 
 // Bản lưu cũ có nâng cấp chung một lần cho mọi kệ, tủ
 export function migrate(state) {
-  if (state.bigShelf) for (const area of Object.keys(BIG_PRICES)) state.big[area] = true;
-  if (state.bigStore) Object.assign(state.big, { mat: true, dong: true });
+  if (state.bigShelf) for (const area of Object.keys(AREAS)) state.big[area] = 1;
+  if (state.bigStore) Object.assign(state.big, { mat: 1, dong: 1 });
   delete state.bigShelf;
   delete state.bigStore;
   // Bản lưu cũ nâng chung một cấp, hoặc nâng riêng tủ mát và tủ đông (lấy cấp cao hơn cho kho lạnh)
@@ -433,6 +436,8 @@ export function migrate(state) {
   if (state.extra.some((key) => !NEW_SHELVES[key])) state.extra = Object.keys(NEW_SHELVES).slice(0, state.extra.length);
   if (state.big.doDung) state.money += 300_000;
   delete state.big.doDung;
+  // Bản lưu cũ chỉ có một cấp, ghi là true
+  for (const area of Object.keys(state.big)) state.big[area] = Number(state.big[area]);
   delete state.extraBig;
   // Món chưa có kệ thì cất lại vào thùng
   for (const key of Object.keys(state.shelf)) state.shelf[key] = Math.min(state.shelf[key], shelfMax(state, key));

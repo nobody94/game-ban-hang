@@ -3,6 +3,7 @@ import * as THREE from '../lib/three.module.js';
 import { mat, add, box, cyl, ball } from './kit.js';
 import { buildPerson, PEOPLE } from './people.js';
 import { THEMES } from './themes.js';
+import { findPath } from './path.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -279,7 +280,8 @@ const counter2Group = group(4.5, 0, 3.5);
 counter(counter2Group);
 counter2Group.visible = false;
 
-basket(group(-2.15, 0, 4.4, 0.15));
+const basketGroup = group(-2.15, 0, 4.4, 0.15);
+basket(basketGroup);
 const stock = group(5.0, 0, 0.3);
 stock.visible = false;
 carton(stock, 0, 0, 0, 0.9, 0.2);
@@ -295,8 +297,8 @@ box(annex, 3, 0.22, 0.05, '#9a7448', 7.5, 0.11, -4.98);
 
 // ---- Kệ mới mua thêm ----
 // Kệ mới nằm ngang, xếp thành một hàng dọc mép phải, bắt đầu từ góc tường phía sau.
-// Chưa mở rộng thì chỉ có một kệ, đặt ở mép phải của phòng chính.
-const extraSpots = (wide) => (wide ? [[7.75, -4.55], [7.75, -2.35], [7.75, -0.15]] : [[4.7, -1.8]]);
+// Chưa mở rộng thì chỉ có một kệ, đặt ở mép phải của phòng chính. Mở rộng lần hai thì dời ra gian ngoài cùng.
+const extraSpots = (level) => (level ? [-4.55, -2.35, -0.15].map((z) => [level > 1 ? 10.75 : 7.75, z]) : [[4.7, -1.8]]);
 const EXTRA_LOOKS = {
   dauAn: goods.chai('#e8b62c'), keo: goods.hop('#f2c230', 0.24, 0.28, 0.08),
   bimBim: goods.hop('#e8552f', 0.24, 0.28, 0.08), tra: goods.hop('#3c8a52'), dauGoi: goods.chai('#7b4fb0'),
@@ -494,9 +496,29 @@ export function spawn(key) {
   scene.add(person);
   return person;
 }
-// Đi lần lượt qua các điểm [x, z], xong thì báo lại
+// Những thứ đang bày trong tiệm mà người phải đi vòng
+export function obstacles() {
+  const solid = [veg, freezerGroup, coolerA, coolerB, food, counterGroup, counter2Group, basketGroup, stock,
+    ...plants.children, ...extras.map((e) => e.g)];
+  const shown = (node) => {
+    for (; node; node = node.parent) {
+      if (!node.visible) return false;
+      if (node === scene) return true;
+    }
+    return false;
+  };
+  return solid.filter(shown).map((node) => {
+    const { min, max } = new THREE.Box3().setFromObject(node);
+    return { x0: min.x, x1: max.x, z0: min.z, z1: max.z };
+  });
+}
+// Đi tới điểm cuối của points, tự tìm đường vòng quanh kệ và quầy, xong thì báo lại
 export function walk(person, points) {
-  return new Promise((done) => walkers.add({ person, points: [...points], done }));
+  const floor = { x0: -5.75, x1: 5.75 + level * 3, z0: -4.9, z1: 5.4 };
+  const route = findPath([person.position.x, person.position.z], points.at(-1), obstacles(), floor);
+  // Lệnh đi mới thay lệnh cũ. Để hai lệnh cùng chạy thì người bị kéo hai phía, đứng yên mãi.
+  for (const w of walkers) if (w.person === person) { walkers.delete(w); w.done(); }
+  return new Promise((done) => walkers.add({ person, points: route, done }));
 }
 export function remove(person) {
   for (const w of walkers) if (w.person === person) { walkers.delete(w); w.done(); }
@@ -589,8 +611,8 @@ export function standOf(area) {
 let extras = [];
 let extraSignature = '';
 export function setExtraShelves(list) {
-  const spots = extraSpots(expanded);
-  const signature = JSON.stringify([expanded, list]);
+  const spots = extraSpots(level);
+  const signature = JSON.stringify([level, list]);
   if (signature === extraSignature) return;
   extraSignature = signature;
   for (const extra of extras) {
@@ -616,8 +638,8 @@ let level = 0; // số lần đã mở rộng
 export function setExpanded(value) {
   if (value) scene.add(annex);
   else scene.remove(annex);
-  if (value > 1) scene.add(annex2);
-  else scene.remove(annex2);
+  if (value > 1) scene.add(annex2, plants);
+  else scene.remove(annex2, plants);
   if (value === level) return;
   level = value;
   expanded = value > 0;
@@ -631,11 +653,15 @@ scene.remove(annex);
 // Gian mở rộng lần hai, nối tiếp bên phải gian thứ nhất
 const annex2 = group(3, 0, 0);
 for (const part of annex.children) annex2.add(part.clone());
-for (const x of [7.2, 8.4]) {
-  cyl(annex2, 0.26, 0.2, 0.45, '#a8623c', x, 0.23, -4.5);
-  ball(annex2, 0.42, '#4f7a3a', x, 0.8, -4.5);
-}
 scene.remove(annex2);
+
+// Cây cảnh trang trí khi tiệm đã rộng hết cỡ: cạnh kệ gạo và hai bên tủ mát
+const plants = group(0, 0, 0);
+for (const [x, z] of [[-5.55, 0.5], [-1.75, -4.5], [1.1, -4.5], [5.75, -4.5]]) {
+  cyl(plants, 0.26, 0.2, 0.45, '#a8623c', x, 0.23, z);
+  ball(plants, 0.42, '#4f7a3a', x, 0.8, z);
+}
+scene.remove(plants);
 
 // Tủ đông chỉ có trong tiệm sau khi nâng cấp. Gỡ khỏi cảnh để không bấm trúng được.
 export function setFreezer(owned) {

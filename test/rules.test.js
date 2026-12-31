@@ -222,13 +222,17 @@ test('mỗi kệ, tủ nâng cấp riêng', () => {
   const s = newGame();
   s.money = 3_000_000;
   assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(shelfMax(s, 'sua'), 40);
+  assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(shelfMax(s, 'sua'), 50);
   assert.equal(buyBig(s, 'mat').ok, false);
   assert.equal(buyBig(s, 'dong').ok, false);
-  assert.equal(shelfMax(s, 'sua'), 30);
+  assert.equal(shelfMax(s, 'sua'), 50);
   assert.equal(shelfMax(s, 'mi'), SHELF_MAX);
   assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh);
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho);
-  assert.equal(s.money, 3_000_000 - BIG_PRICES.mat);
+  assert.equal(s.money, 3_000_000 - BIG_PRICES[0] - BIG_PRICES[1] - BIG_PRICES[2]);
 });
 
 test('món mở khóa sau phải mua đúng kệ mới bày được', () => {
@@ -321,6 +325,7 @@ test('bản lưu cũ có kệ lớn thì mọi kệ đều lớn', () => {
   const s = migrate({ ...newGame(), bigShelf: true });
   assert.equal(shelfMax(s, 'mi'), 30);
   assert.equal('bigShelf' in s, false);
+  assert.equal(shelfMax(migrate({ ...newGame(), big: { ke: true } }), 'mi'), 30);
 });
 
 test('khách mua lô cũ hết trước rồi mới tới lô mới', () => {
