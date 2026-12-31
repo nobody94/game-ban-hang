@@ -501,3 +501,14 @@ test('bản lưu cũ giữ nguyên món đang bán', () => {
   assert.deepEqual(newlyUnlocked(s), []);
   assert.equal(isSelling(s, 'mi'), true);
 });
+
+test('món chưa bật bán vẫn nhập trữ được, không lên kệ', () => {
+  const s = { ...newGame(), reputation: 10, money: 1e6 };
+  newlyUnlocked(s);
+  assert.equal(placeOrder(s, 'dauNgo', { mi: 5 }).ok, true);
+  tick(s, 60);
+  assert.equal(stockOf(s, 'mi'), 5);
+  assert.equal(shelve(s, 'mi'), 0);
+  setSelling(s, 'mi', true);
+  assert.equal(shelve(s, 'mi'), 5);
+});

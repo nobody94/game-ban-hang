@@ -115,7 +115,7 @@ function announceUnlocks() {
     ...keys.map((key) => newShelfOf(key)).filter((shelf) => shelf && !state.extra.includes(shelf))
       .map((shelf) => NEW_SHELVES[shelf].name.toLowerCase()),
   ].filter(Boolean);
-  toast(`Bạn đã đủ uy tín để bán thêm ${names}. Bật bán ở mục Giá bán${needs.length ? ` (cần mua ${needs.join(', ')} trước)` : ''}.`);
+  toast(`Bạn đã đủ uy tín để bán thêm ${names}. Nhập trữ trước được, muốn bán thì bật ở mục Giá bán${needs.length ? ` (cần mua ${needs.join(', ')} trước)` : ''}.`);
   save();
 }
 
@@ -158,7 +158,8 @@ function setQty(key, qty, input) {
 
 // Mỗi ý một dòng (.ghi-hang giữ dấu xuống dòng)
 const goodNote = (key) => `Trong kho ${inStore(state, key)} · trên kệ ${onShelf(state, key)}`
-  + (atDoor(state, key) ? ` · mới về ${atDoor(state, key)}` : '');
+  + (atDoor(state, key) ? ` · mới về ${atDoor(state, key)}` : '')
+  + (state.off[key] ? '\nChưa bán, nhập trữ kho được' : '');
 
 function goodRow(key) {
   const good = GOODS[key];
@@ -167,10 +168,6 @@ function goodRow(key) {
       el('div', { className: 'ten' }, good.name, el('small', { textContent: state.reputation < (UNLOCKS[key] ?? 0)
         ? `Mở khi uy tín đạt ★ ${UNLOCKS[key]}`
         : `Cần mua ${NEW_SHELVES[newShelfOf(key)].name.toLowerCase()} ở mục Nâng cấp` })));
-  }
-  if (state.off[key]) {
-    return el('div', { className: 'dong-hang khoa' },
-      el('div', { className: 'ten' }, good.name, el('small', { textContent: 'Chưa bán, bật bán ở mục Giá bán' })));
   }
   // Chỗ có thể đã bớt từ lúc chọn (vừa đặt đơn ở nơi khác)
   if (carts[supplier][key]) {
@@ -238,8 +235,6 @@ function renderPrices(body) {
     toggle.addEventListener('change', () => {
       const result = setSelling(state, key, toggle.checked);
       if (!result.ok) { toggle.checked = true; toast(result.error); return; }
-      // Đơn đang chọn dở không giữ món đã tắt
-      if (!toggle.checked) for (const cart of Object.values(carts)) delete cart[key];
       render();
       renderBar();
       save();
@@ -392,7 +387,7 @@ function renderShopUpgrades(body) {
   upgradeRow(body, {
     name: 'Tủ đông', price: FREEZER_PRICE, owned: state.freezer, buy: buyFreezer,
     note: `Thêm tủ đông vào tiệm, được nhập thịt và cá (mở ở uy tín ★ ${UNLOCKS.thit}). Kho lạnh chứa thêm ${FREEZER_ROOM} món.`,
-    done: () => { toast('Đã lắp tủ đông. Bật bán thịt, cá ở mục Giá bán để nhập hàng.'); stage.setFreezer(true); },
+    done: () => { toast('Đã lắp tủ đông, giờ nhập được thịt và cá. Muốn bán thì bật ở mục Giá bán.'); stage.setFreezer(true); },
   });
   body.append(el('h3', { textContent: 'Nâng cấp chỗ chứa' }));
   for (const [storage, { name, prices, extra }] of Object.entries(STORE_UPGRADES)) {
