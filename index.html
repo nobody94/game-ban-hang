@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Siêu Thị Mini</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; }
+  body { background: radial-gradient(ellipse at 50% 45%, var(--nen1, #3d6a44), var(--nen2, #14281c) 75%); }
+  canvas { display: block; }
+  #nhan span {
+    position: fixed; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+    background: rgba(31, 22, 14, .85); color: #fff3d6; border-radius: 8px; padding: 3px 8px; font-size: 13px;
+  }
+  #xem {
+    position: fixed; left: 12px; bottom: 12px; border-radius: 10px; padding: 10px 14px; text-decoration: none;
+    background: #fff3d6; color: #2b1d0c; font: 600 14px system-ui, sans-serif;
+  }
+</style>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<div id="nhan"></div>
+<div id="thanh" hidden>
+  <button class="phu" id="menu" aria-label="Menu" title="Menu"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" style="display:block"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  <span class="o" id="ngay"></span>
+  <span class="o" id="uy-tin" title="Uy tín"></span>
+  <button class="o" id="muc-tieu">Mục tiêu ngày</button>
+  <div class="day">
+    <button class="o" id="tien" title="Ngân hàng" aria-label="Ngân hàng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h20v12H2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5.5 9.5v.01M18.5 14.5v.01"/></svg><span id="so-tien"></span></button>
+    <button class="chinh" id="mo">Mở cửa</button>
+  </div>
+</div>
+<nav id="duoi" hidden>
+  <button class="chinh" data-open="dat" data-ten="Nhập hàng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 7H6M9.5 20h.01M17 20h.01"/></svg><span>Nhập hàng</span></button>
+  <button class="phu" data-open="gia" data-ten="Giá bán"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V3h9l9 9-9 9zM7.5 7.5h.01"/></svg><span>Giá bán</span></button>
+  <button class="phu" data-open="don" data-ten="Đang giao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h11v10H2zM13 10h4l4 3v3h-8M6 18.5h.01M17 18.5h.01"/></svg><span>Đang giao<span id="so-don"></span></span></button>
+  <button class="phu" data-open="kho" data-ten="Kho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg><span>Kho</span></button>
+  <button class="phu" data-open="nv" data-ten="Nhân viên"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg><span>Nhân viên</span></button>
+  <button class="phu" data-open="nc" data-ten="Nâng cấp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4M5 11l7-7 7 7"/></svg><span>Nâng cấp</span></button>
+</nav>
+<section id="bang" hidden>
+  <header>
+    <h2 id="tieu-de"></h2>
+    <button id="dong" aria-label="Đóng">✕</button>
+  </header>
+  <div id="noi-dung"></div>
+  <footer id="chan">
+    <p id="tong"></p>
+    <p id="loi"></p>
+    <button class="chinh" id="dat">Đặt hàng</button>
+  </footer>
+</section>
+<div id="bao" aria-live="polite"></div>
+<section id="tinh" hidden></section>
+<aside id="huong-dan" hidden><p></p><button class="phu"></button></aside>
+<div id="tong-ket" class="man" hidden></div>
+<div id="mo-dau" class="man" hidden></div>
+<script type="module" src="src/ui.js"></script>
+</body>
+</html>

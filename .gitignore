@@ -1,0 +1,20 @@
+# Thư viện tải qua npm (Three.js trong lib/ thì phải giữ, game cần để chạy)
+node_modules/
+
+# File tạm, log
+*.log
+*.tmp
+
+# Khóa, mật khẩu
+.env
+.env.*
+
+# Của hệ điều hành và trình soạn thảo
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Cấu hình riêng trên máy của công cụ AI
+.claude/settings.local.json

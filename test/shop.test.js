@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { START_MONEY, newGame, nextDay, placeOrder, shelve, stockOf, tick } from '../src/rules.js';
+import { basketTotal, checkout, customerPays, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor } from '../src/shop.js';
+
+const stocked = (items) => {
+  const s = newGame();
+  placeOrder(s, 'dauNgo', items);
+  tick(s, 60);
+  for (const key of Object.keys(items)) shelve(s, key);
+  return s;
+};
+
+test('giá bán mặc định có lời và chỉnh được', () => {
+  const s = newGame();
+  assert.equal(sellPrice(s, 'mi'), 5000);
+  setPrice(s, 'mi', 6200);
+  assert.equal(sellPrice(s, 'mi'), 6000);
+  setPrice(s, 'mi', 0);
+  assert.equal(sellPrice(s, 'mi'), 500);
+});
+
+test('khách chỉ hỏi món đã mở', () => {
+  const s = newGame();
+  for (let i = 0; i < 200; i++) {
+    for (const key of Object.keys(makeCustomer(s).wants)) assert.ok(!['thit', 'keo', 'dauGoi'].includes(key));
+  }
+});
+
+test('hết hàng hoặc đắt quá thì khách không lấy', () => {
+  const s = stocked({ mi: 2, gao: 1 });
+  setPrice(s, 'gao', 90000);
+  const got = shopFor(s, { wants: { mi: 3, gao: 1, sua: 1 }, tolerance: 1.5 });
+  assert.deepEqual(got, { basket: { mi: 2 }, missing: ['sua'], expensive: ['gao'] });
+});
+
+test('khách đưa đủ tiền', () => {
+  for (const total of [500, 9500, 10000, 47000, 385000]) assert.ok(customerPays(total) >= total);
+});
+
+test('thối thiếu không chốt, thối đúng và nhanh được boa', () => {
+  const s = stocked({ mi: 5 });
+  const money = s.money;
+  assert.equal(basketTotal(s, { mi: 2 }), 10000);
+  assert.deepEqual(checkout(s, { mi: 2 }, 20000, 5000, 3), { ok: false, short: 5000 });
+  assert.equal(stockOf(s, 'mi'), 5);
+  assert.equal(checkout(s, { mi: 2 }, 20000, 10000, 3).tip, 2000);
+  assert.equal(s.money, money + 12000);
+  assert.equal(stockOf(s, 'mi'), 3);
+  assert.equal(s.reputation, 1);
+});
+
+test('thối dư thì tiệm chịu', () => {
+  const s = stocked({ mi: 5 });
+  const money = s.money;
+  checkout(s, { mi: 1 }, 10000, 7000, 3);
+  assert.equal(s.money, money + 3000);
+});
+
+test('mất khách giảm uy tín, sang ngày thì tính lại sổ', () => {
+  const s = stocked({ mi: 1 });
+  loseCustomer(s);
+  assert.equal(s.reputation, 0);
+  assert.equal(s.stats.lost, 1);
+  assert.equal(s.stats.spent, START_MONEY - s.money);
+  nextDay(s);
+  assert.equal(s.stats.spent, 0);
+});
