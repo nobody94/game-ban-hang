@@ -8,7 +8,7 @@ export const RENT = 80_000;
 export const RENT_PENALTY = 1;
 // Sức chứa của kho: chỉ tính hàng chưa bày lên kệ (kể cả hàng đang giao)
 // Kho lạnh chứa chung đồ tủ mát và tủ đông, có tủ đông thì rộng thêm FREEZER_ROOM
-export const CAPACITY = { kho: 100, lanh: 150 };
+export const CAPACITY = { kho: 200, lanh: 200 };
 export const FREEZER_ROOM = 30;
 // Trứng và nước ngọt bày ở tủ mát nhưng lúc cất thì để kho đồ khô
 const DRY_STORED = ['trung', 'nuocNgot'];
@@ -29,7 +29,7 @@ export const COUNTER_PRICE = 1_500_000;
 // prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm của từng cấp.
 export const STORE_UPGRADES = {
   kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000, 650_000, 800_000], extra: [100, 100, 100, 2000, 2000] },
-  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: [50, 50, 50, 2000, 2000] },
+  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: [100, 100, 100, 2000, 2000] },
 };
 export const STORE_MAX = 5; // số cấp nâng được
 const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
@@ -235,12 +235,18 @@ export function stockOf(state, goodKey) {
 
 // Hàng về nằm trong thùng, phải xếp lên kệ thì khách mới mua được.
 export const SHELF_MAX = 20;
+// Tủ mát, tủ đông: mỗi loại hàng bày từ 25 món, mỗi cấp thêm 15, tối đa 100
+const FRIDGE_SIZE = { base: 25, extra: 15 };
+export const shelfSize = (area, level) => {
+  const { base, extra } = area === 'mat' || area === 'dong' ? FRIDGE_SIZE : { base: SHELF_MAX, extra: BIG_EXTRA };
+  return base + level * extra;
+};
 export const bigLevel = (state, area) => Number(state.big[area] ?? 0);
 // Sức bày một loại hàng, chưa mua kệ hoặc đang tắt bán thì không bày được
 export const shelfMax = (state, goodKey) => {
   const area = areaOf(goodKey);
   if (state.off[goodKey] || (NEW_SHELVES[area] && !state.extra.includes(area))) return 0;
-  return SHELF_MAX + bigLevel(state, area) * BIG_EXTRA;
+  return shelfSize(area, bigLevel(state, area));
 };
 export const onShelf = (state, goodKey) => state.shelf[goodKey] ?? 0;
 export const inBoxes = (state, goodKey) => stockOf(state, goodKey) - onShelf(state, goodKey);

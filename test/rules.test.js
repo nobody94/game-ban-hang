@@ -75,11 +75,12 @@ test('đơn sai thì bị từ chối và không mất tiền', () => {
 
 test('hàng đang giao cũng chiếm chỗ trong kho', () => {
   const s = opened();
-  // Kho lạnh 60, cộng 20 chỗ bày sữa trên kệ
-  assert.equal(placeOrder(s, 'dauNgo', { sua: CAPACITY.lanh + SHELF_MAX }).ok, true);
-  assert.equal(used(s, 'lanh'), CAPACITY.lanh + SHELF_MAX);
+  // Kho lạnh, cộng chỗ bày sữa trên kệ
+  const shelf = shelfMax(s, 'sua');
+  assert.equal(placeOrder(s, 'dauNgo', { sua: CAPACITY.lanh + shelf }).ok, true);
+  assert.equal(used(s, 'lanh'), CAPACITY.lanh + shelf);
   assert.match(placeOrder(s, 'dauNgo', { sua: 1 }).error, /Kho lạnh và kệ không đủ chỗ/);
-  assert.equal(placeOrder(s, 'dauNgo', { trung: SHELF_MAX }).ok, true); // kệ trứng còn trống
+  assert.equal(placeOrder(s, 'dauNgo', { trung: shelf }).ok, true); // kệ trứng còn trống
 });
 
 test('mua tủ đông rồi mới nhập được thịt cá', () => {
@@ -206,12 +207,12 @@ test('mỗi kệ, tủ nâng cấp riêng', () => {
   s.money = 4_000_000;
   assert.equal(buyBig(s, 'mat').ok, true);
   assert.equal(buyBig(s, 'mat').ok, true);
-  assert.equal(shelfMax(s, 'sua'), 40);
-  assert.equal(buyBig(s, 'mat').ok, true);
-  assert.equal(shelfMax(s, 'sua'), 50);
-  assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(shelfMax(s, 'sua'), 55);
   assert.equal(buyBig(s, 'mat').ok, true);
   assert.equal(shelfMax(s, 'sua'), 70);
+  assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(buyBig(s, 'mat').ok, true);
+  assert.equal(shelfMax(s, 'sua'), 100);
   assert.equal(buyBig(s, 'mat').ok, false);
   assert.equal(buyBig(s, 'dong').ok, false);
   assert.equal(shelfMax(s, 'mi'), SHELF_MAX);
@@ -279,9 +280,9 @@ test('nâng cấp kho đồ khô và kho lạnh riêng nhau', () => {
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 200);
   for (let i = 0; i < 5; i++) assert.equal(buyStore(s, 'lanh').ok, true);
   assert.equal(buyStore(s, 'lanh').ok, false);
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4150);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4300);
   s.freezer = true;
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4180);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4330);
 });
 
 test('bản lưu cũ giữ nguyên cấp kho đã nâng', () => {

@@ -1,7 +1,7 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
-  BIG_PRICES, BIG_MAX, BIG_EXTRA, bigLevel, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, SHELF_MAX, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, newlyUnlocked, cancelOrder, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
+  BIG_PRICES, BIG_MAX, bigLevel, shelfSize, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
+  STAFF, hire, fire, wagesDue, AREAS, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, newlyUnlocked, cancelOrder, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
   addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
@@ -382,11 +382,11 @@ function renderShelfUpgrades(body) {
   for (const [area, { name, goods }] of Object.entries(AREAS)) {
     if (!hasArea(state, area)) continue;
     const level = bigLevel(state, area);
-    const now = SHELF_MAX + level * BIG_EXTRA;
+    const now = shelfSize(area, level);
     upgradeRow(body, {
       name: `${name} (cấp ${level}/${BIG_MAX})`, price: BIG_PRICES[Math.min(level, BIG_MAX - 1)], owned: level >= BIG_MAX,
       buy: (s) => buyBig(s, area), times: `nâng được ${BIG_MAX} cấp`,
-      note: `${goods.length} loại hàng, mỗi loại đang bày được ${now} món${level < BIG_MAX ? `, nâng lên ${now + BIG_EXTRA}` : ''}.`,
+      note: `${goods.length} loại hàng, mỗi loại đang bày được ${now} món${level < BIG_MAX ? `, nâng lên ${shelfSize(area, level + 1)}` : ''}.`,
       done: () => toast(`Đã nâng cấp ${name.toLowerCase()}.`),
     });
   }
