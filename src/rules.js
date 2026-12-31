@@ -13,8 +13,8 @@ export const FREEZER_ROOM = 30;
 // Trứng và nước ngọt bày ở tủ mát nhưng lúc cất thì để kho đồ khô
 const DRY_STORED = ['trung', 'nuocNgot'];
 export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' || DRY_STORED.includes(goodKey) ? 'kho' : 'lanh');
-// Mỗi kệ, tủ nâng cấp riêng, tối đa 3 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 10 món
-export const BIG_PRICES = [250_000, 400_000, 600_000]; // giá từng cấp
+// Mỗi kệ, tủ nâng cấp riêng, tối đa 5 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 10 món
+export const BIG_PRICES = [250_000, 400_000, 600_000, 850_000, 1_100_000]; // giá từng cấp
 export const BIG_MAX = BIG_PRICES.length;
 export const BIG_EXTRA = 10;
 // Mở rộng tiệm: kho thêm chỗ và đặt được thêm kệ mới
@@ -28,10 +28,10 @@ export const COUNTER_PRICE = 1_500_000;
 // Nâng cấp chỗ chứa, mỗi nơi một lần riêng. Nâng cấp kệ, tủ thì chỉ bày được nhiều hơn.
 // prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm mỗi cấp.
 export const STORE_UPGRADES = {
-  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000], extra: 100 },
-  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000], extra: 50 },
+  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000, 650_000, 800_000], extra: 100 },
+  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: 50 },
 };
-export const STORE_MAX = 3; // số cấp nâng được
+export const STORE_MAX = 5; // số cấp nâng được
 const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
 export const EXTRA_PRICE = 400_000;
 export const shelfSlots = (state) => (state.expanded ? 3 : 1);
@@ -133,6 +133,7 @@ export const FRESH = ['rau', 'traiCay', 'thit', 'ca'];
 // Mục tiêu trong ngày: ngày nào cũng đủ ba mục, đạt mục nào thưởng mục đó lúc sang ngày mới.
 export const GOAL_REWARD = 50_000;
 export const GOAL_REPUTATION = 1;
+export const MAX_REPUTATION = 300;
 export const GOALS = [
   { name: 'Bán cho 20 khách', done: (s) => s.served >= 20, progress: (s) => `${s.served}/20 khách` },
   { name: 'Bán được 800.000đ tiền hàng', done: (s) => s.revenue >= 800_000,
@@ -514,6 +515,8 @@ export function readSave(text) {
     // Bảng giá đã đổi: giá bán tự đặt theo giá cũ thì bỏ, về giá mặc định
     if (data.priceTable !== 2) data.prices = {};
     const state = migrate({ ...newGame(), ...data, priceTable: 2, stats: { ...emptyStats(), ...data.stats } });
+    state.reputation = Math.min(MAX_REPUTATION, state.reputation);
+    state.best = Math.min(MAX_REPUTATION, state.best);
     // Bản lưu cũ: món đã từng mở thì giữ nguyên công tắc đang có
     if (!data.announced) state.announced = Object.keys(UNLOCKS).filter((key) => Math.max(state.best, state.reputation) >= UNLOCKS[key]);
     return state;
@@ -544,7 +547,7 @@ export function nextDay(state) {
   // Thưởng mục tiêu trước, để còn tiền trả lương và tiền thuê
   const goals = goalsDone(state.stats);
   state.money += goals * GOAL_REWARD;
-  state.reputation += goals * GOAL_REPUTATION;
+  state.reputation = Math.min(MAX_REPUTATION, state.reputation + goals * GOAL_REPUTATION);
   state.best = Math.max(state.best, state.reputation);
   const matured = accrue(state);
   // Trả lương ngày vừa xong, không đủ tiền thì người đó nghỉ

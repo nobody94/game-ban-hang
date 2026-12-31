@@ -1,5 +1,5 @@
 // Luật bán hàng: giá bán, khách chọn mua, tính tiền thối. Không đụng tới màn hình.
-import { GOODS, eventFor, isSelling, onShelf, takeStock } from './rules.js';
+import { GOODS, eventFor, isSelling, onShelf, takeStock, MAX_REPUTATION } from './rules.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
 export const basePrice = (state, key) => state.prices[key] ?? round500(GOODS[key].price * 1.5);
@@ -52,7 +52,7 @@ export function customerPays(total, rng = Math.random) {
 }
 
 export function addReputation(state, delta) {
-  state.reputation = Math.max(0, state.reputation + delta);
+  state.reputation = Math.min(MAX_REPUTATION, Math.max(0, state.reputation + delta));
   state.best = Math.max(state.best, state.reputation);
 }
 
