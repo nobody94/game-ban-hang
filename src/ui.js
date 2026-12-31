@@ -404,7 +404,7 @@ function renderShopUpgrades(body) {
     upgradeRow(body, {
       name: `${name} (cấp ${level}/${STORE_MAX})`, price: prices[Math.min(level, STORE_MAX - 1)],
       owned: level >= STORE_MAX, buy: (s) => buyStore(s, storage), times: `nâng được ${STORE_MAX} cấp`,
-      note: `Đang chứa ${capacityOf(state, storage)} món, mỗi cấp thêm ${extra} món.`,
+      note: `Đang chứa ${capacityOf(state, storage)} món, ${level < STORE_MAX ? `cấp sau thêm ${extra[level]} món` : 'đã tối đa'}.`,
       done: () => toast(`Đã nâng cấp ${name.toLowerCase()}.`),
     });
   }

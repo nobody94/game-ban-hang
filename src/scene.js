@@ -405,7 +405,7 @@ export function setOwner(key) {
 }
 
 // Chỗ đứng của từng nhân viên
-const POSTS = { thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[5.1, 2.4], -0.4] };
+const POSTS = { thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[0.3, -4.1], 0.3] };
 const hired = {};
 export function setStaff(staff) {
   for (const [key, [spot, facing]] of Object.entries(POSTS)) {

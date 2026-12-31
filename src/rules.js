@@ -26,10 +26,10 @@ export const EXPAND2_CUSTOMERS = 3;
 // Quầy thu ngân thứ hai, phải thuê thêm thu ngân đứng quầy thì khách mới ra đó
 export const COUNTER_PRICE = 1_500_000;
 // Nâng cấp chỗ chứa, mỗi nơi một lần riêng. Nâng cấp kệ, tủ thì chỉ bày được nhiều hơn.
-// prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm mỗi cấp.
+// prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm của từng cấp.
 export const STORE_UPGRADES = {
-  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000, 650_000, 800_000], extra: 100 },
-  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: 50 },
+  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000, 650_000, 800_000], extra: [100, 100, 100, 2000, 2000] },
+  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: [50, 50, 50, 2000, 2000] },
 };
 export const STORE_MAX = 5; // số cấp nâng được
 const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
@@ -41,7 +41,8 @@ export const NEW_SHELVES = {
 };
 export const newShelfOf = (goodKey) => Object.keys(NEW_SHELVES).find((key) => NEW_SHELVES[key].goods.includes(goodKey));
 export const hasArea = (state, area) => (NEW_SHELVES[area] ? state.extra.includes(area) : area !== 'dong' || state.freezer);
-export const capacityOf = (state, room) => CAPACITY[room] + state.store[room] * STORE_UPGRADES[room].extra
+export const capacityOf = (state, room) => CAPACITY[room]
+  + STORE_UPGRADES[room].extra.slice(0, state.store[room]).reduce((sum, n) => sum + n, 0)
   + (room === 'kho' ? (Number(state.expanded) + Number(state.expanded2)) * EXPAND_STORE : 0)
   + (room === 'lanh' && state.freezer ? FREEZER_ROOM : 0);
 export const STORAGE_NAMES = { kho: 'Kho đồ khô', lanh: 'Kho lạnh' };

@@ -279,9 +279,9 @@ test('nâng cấp kho đồ khô và kho lạnh riêng nhau', () => {
   assert.equal(capacityOf(s, 'kho'), CAPACITY.kho + 200);
   for (let i = 0; i < 5; i++) assert.equal(buyStore(s, 'lanh').ok, true);
   assert.equal(buyStore(s, 'lanh').ok, false);
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 250);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4150);
   s.freezer = true;
-  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 280);
+  assert.equal(capacityOf(s, 'lanh'), CAPACITY.lanh + 4180);
 });
 
 test('bản lưu cũ giữ nguyên cấp kho đã nâng', () => {
