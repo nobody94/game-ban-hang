@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { START_MONEY, newGame, nextDay, placeOrder, shelve, stockOf, tick } from '../src/rules.js';
-import { basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor, walkOut } from '../src/shop.js';
+import { addTrust, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, sellPrice, setPrice, shopFor, walkOut } from '../src/shop.js';
 
 // Đủ uy tín để mọi món đã mở
 const opened = () => ({ ...newGame(), reputation: 30, best: 30 });
@@ -40,19 +40,35 @@ test('khách đưa đủ tiền', () => {
   for (const total of [500, 9500, 10000, 47000, 385000]) assert.ok(customerPays(total) >= total);
 });
 
-test('thối thiếu không chốt, thối đúng thì thu đúng tiền hàng', () => {
+test('thối đúng thì thu đúng tiền hàng', () => {
   const s = stocked({ mi: 5 });
   const money = s.money;
   assert.equal(basketTotal(s, { mi: 2 }), 24000);
-  assert.deepEqual(checkout(s, { mi: 2 }, 50000, 5000), { ok: false, short: 21000 });
-  assert.equal(stockOf(s, 'mi'), 5);
   assert.equal(checkout(s, { mi: 2 }, 50000, 26000).ok, true);
   assert.equal(s.money, money + 24000);
   assert.equal(stockOf(s, 'mi'), 3);
-  assert.equal(s.reputation, 30); // phải đủ 3 khách mới được 1 uy tín
-  checkout(s, { mi: 1 }, 20000, 8000);
-  checkout(s, { mi: 1 }, 20000, 8000);
+  assert.equal(s.reputation, 30); // phải đủ 15 khách mới được 1 uy tín
+  for (let i = 0; i < 13; i++) addTrust(s, 1);
+  assert.equal(s.reputation, 30);
+  addTrust(s, 1);
   assert.equal(s.reputation, 31);
+  // phật lòng 3 lượt là mất 1
+  for (let i = 0; i < 3; i++) addTrust(s, -1);
+  assert.equal(s.reputation, 30);
+});
+
+test('thối thiếu thì tiệm chỉ thu đúng tiền hàng, cứ 3 lần mất 1 uy tín', () => {
+  const s = stocked({ mi: 5 });
+  const money = s.money;
+  const first = checkout(s, { mi: 1 }, 20000, 5000);
+  assert.deepEqual([first.extra, first.missing, first.cheated], [0, 3000, false]);
+  assert.equal(s.money, money + 12000);
+  assert.equal(s.trust, 0);
+  assert.equal(checkout(s, { mi: 1 }, 20000, 0).cheated, false);
+  assert.equal(s.reputation, 30);
+  assert.equal(checkout(s, { mi: 1 }, 20000, 0).cheated, true);
+  assert.equal(s.reputation, 29);
+  assert.equal(s.shortchanged, 0);
 });
 
 test('thối dư thì tiệm chịu', () => {
@@ -106,4 +122,30 @@ test('cứ 3 khách chờ lâu bỏ về thì mất 1 uy tín, khách hài lòng
   assert.equal(walkOut(s), true);
   assert.equal(s.reputation, 4);
   assert.equal(s.stats.lost, 3);
+});
+
+test('hạ giá khi đang tính tiền thì hóa đơn vẫn giữ giá đã báo', () => {
+  const s = stocked({ mi: 5 });
+  const total = basketTotal(s, { mi: 2 });
+  const before = s.money;
+  setPrice(s, 'mi', 1000);
+  const result = checkout(s, { mi: 2 }, 50000, 50000 - total, false, total);
+  assert.equal(result.ok, true);
+  assert.equal(s.money, before + total);
+});
+
+test('món khách trước đang cầm thì khách sau không mua được', () => {
+  const s = stocked({ mi: 3 });
+  const customer = { wants: { mi: 3 }, tolerance: 9 };
+  assert.deepEqual(shopFor(s, customer, { mi: 2 }).basket, { mi: 1 });
+  assert.deepEqual(shopFor(s, customer, { mi: 3 }).missing, ['mi']);
+});
+
+test('khách mua tối đa 3 món, mỗi món 1-2 cái', () => {
+  const s = opened();
+  for (let i = 0; i < 200; i++) {
+    const wants = Object.values(makeCustomer(s).wants);
+    assert.ok(wants.length >= 1 && wants.length <= 3);
+    assert.ok(wants.every((n) => n === 1 || n === 2));
+  }
 });

@@ -50,7 +50,7 @@ button:disabled { opacity: .45; cursor: default; }
 .dong-hang .dau-don { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .dong-hang button { width: 32px; height: 32px; background: #e6d5a8; }
 .su-kien { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: #f7e6b5; font-size: 13px; font-weight: 600; }
-.dong-hang button.xep { width: 64px; background: #f2c14e; color: #2b1d0c; }
+.dong-hang button.xep { width: auto; min-width: 64px; padding: 0 10px; white-space: nowrap; flex: none; background: #f2c14e; color: #2b1d0c; }
 .dong-hang button.xep.huy { width: 84px; }
 .the .dong-hang button.rong { width: 92px; padding: 0; }
 .dong-hang input { width: 48px; height: 28px; text-align: center; font-size: 14px; border: 1px solid #cbb592; border-radius: 8px; }
@@ -59,7 +59,6 @@ h3:first-child { margin-top: 0; }
 
 #bao { position: fixed; z-index: 4; left: 12px; bottom: 90px; max-width: min(420px, calc(100vw - 24px)); pointer-events: none; }
 #bao div { margin-top: 6px; }
-#bao div:nth-last-child(n + 4) { display: none; }
 
 
 [data-order] { color: var(--tone, #3f5a37); font-weight: 600 !important; }
@@ -73,7 +72,7 @@ h3:first-child { margin-top: 0; }
 }
 
 #tinh {
-  position: fixed; z-index: 5; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(460px, calc(100vw - 20px));
+  position: fixed; z-index: 5; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(640px, calc(100vw - 20px));
   box-sizing: border-box; background: #fff7e3; color: #2b1d0c; border-radius: 14px; padding: 12px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
 }
@@ -128,8 +127,8 @@ h3:first-child { margin-top: 0; }
 .hang-so { display: flex; justify-content: space-between; border-bottom: 1px solid #eee0bd; padding-bottom: 4px; }
 
 @media (max-width: 600px) {
-  #bang { top: 108px; }
-  #bao { bottom: auto; top: 108px; }
+  #bang { top: var(--duoi-thanh, 160px); }
+  #bao { bottom: auto; top: var(--duoi-thanh, 160px); }
   #thanh, #thanh .day { gap: 6px; }
   #thanh .o, #thanh #mo, #thanh #tam-dung { font-size: 12.5px; padding: 8px 9px; }
   #thanh #tien { font-size: 15px; }
@@ -138,6 +137,8 @@ h3:first-child { margin-top: 0; }
   #duoi { gap: 4px; }
   #duoi button { flex: 1 1 0; min-width: 0; padding: 7px 1px; font-size: 11px; white-space: normal; }
   #huong-dan { top: auto; bottom: 90px; }
+  /* Đang tính tiền thì lời hướng dẫn lên trên và nằm dưới bảng, không che nút */
+  body:has(#tinh:not([hidden])) #huong-dan { top: var(--duoi-thanh, 160px); bottom: auto; z-index: 4; }
 }
 
 .chon-mau { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -158,3 +159,32 @@ h3:first-child { margin-top: 0; }
 .cong-tac input:checked { background: #4f6b45; }
 .cong-tac input:checked::after { left: 16px; }
 .dong-hang.tat-ban .ten { opacity: 0.55; }
+
+.to-tien { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.to-tien button { padding: 8px 2px; }
+.to-tien .chon-lai { grid-column: 1 / -1; }
+.da-chon.du { color: #b3261e; font-weight: 600; }
+#thoi:disabled { opacity: .5; cursor: default; }
+
+.don-dat { border-bottom: 1px solid #e3d3ac; padding: 8px 0; }
+.don-dat p { margin: 0 0 6px; }
+.don-dat button { width: 100%; }
+.don-dat .mon { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
+.don-dat .mon small.thieu { color: #b3261e; opacity: 1; }
+.don-dat .tong-bill { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #e3d3ac; padding-top: 6px; }
+.don-dat button:disabled { opacity: .5; cursor: default; }
+.canh-bao { color: #b3261e; font-weight: 600; }
+.hai-cot { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 8px; }
+.hoa-don { border-right: 1px solid #e3d3ac; padding-right: 14px; }
+.ngan-tien { display: flex; flex-direction: column; justify-content: flex-end; }
+#tinh .mon { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
+.mon small { grid-row: 2; opacity: .75; }
+.mon .thanh-tien { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+#tinh .tong-bill { display: flex; justify-content: space-between; gap: 8px; font-size: 15px !important; }
+/* Màn hình hẹp thì xếp dọc cho nút đủ to */
+@media (max-width: 520px) {
+  .hai-cot { grid-template-columns: 1fr; gap: 4px; }
+  .hoa-don { border-right: 0; border-bottom: 1px solid #e3d3ac; padding-right: 0; }
+  .to-tien { grid-template-columns: repeat(4, 1fr); }
+  .to-tien .chon-lai { grid-column: span 2; }
+}

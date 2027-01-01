@@ -20,6 +20,7 @@ function cap(p, r, color, angle, tilt, y = 0) {
 }
 
 const HEAD = 0.31;
+const CHILD_SIZE = 0.72;
 
 function face(head, spec) {
   for (const s of [-1, 1]) {
@@ -142,11 +143,18 @@ const props = {
   },
 };
 
-export function buildPerson(spec) {
+// seated: ngồi lái xe, đùi đưa ra trước, tay vịn ghi đông
+export function buildPerson(spec, seated = false) {
   const person = new THREE.Group();
   const bottom = spec.bottom || '#3f5570';
 
   for (const s of [-1, 1]) {
+    if (seated) {
+      tube(person, 0.11, 0.1, 0.4, bottom, s * 0.12, 0.6, 0.18).rotation.x = Math.PI / 2;
+      tube(person, 0.1, 0.09, 0.48, bottom, s * 0.12, 0.37, 0.36);
+      block(person, 0.18, 0.14, 0.27, spec.shoes || '#3a2a22', s * 0.125, 0.12, 0.4);
+      continue;
+    }
     tube(person, 0.11, 0.09, 0.5, spec.skirt || spec.shorts ? spec.skin : bottom, s * 0.12, 0.38, 0);
     if (spec.shorts) tube(person, 0.125, 0.118, 0.23, bottom, s * 0.12, 0.515, 0);
     block(person, 0.18, 0.14, 0.27, spec.shoes || '#3a2a22', s * 0.125, 0.07, 0.035);
@@ -170,7 +178,7 @@ export function buildPerson(spec) {
   }
   if (spec.tie) block(person, 0.06, 0.34, 0.025, spec.tie, 0, 1.04, 0.19);
 
-  const holding = spec.prop === 'carton';
+  const holding = seated || spec.prop === 'carton';
   for (const s of [-1, 1]) arm(person, s, spec, holding);
   if (spec.prop) props[spec.prop](person);
 
@@ -182,7 +190,8 @@ export function buildPerson(spec) {
   hair(head, spec);
   if (spec.hat) hat(head, spec);
 
-  person.scale.setScalar(spec.scale || 1);
+  // Người lớn một cỡ, trẻ con một cỡ
+  person.scale.setScalar(spec.child ? CHILD_SIZE : 1);
   return person;
 }
 
@@ -197,11 +206,11 @@ export const PEOPLE = {
   xepKe: { group: 'Nhân viên', name: 'Xếp kệ', skin: '#b9784e', hair: '#1c120d', top: '#4f6b45', bottom: '#8d7a5c', hat: 'cap', hatColor: '#3f5a37', prop: 'carton', shortSleeve: true },
   giaoHang: { group: 'Nhân viên', name: 'Giao nhận', skin: '#d8986a', hair: '#1c120d', top: '#e8812c', bottom: '#33373f', stripes: '#f4f1ea', hat: 'helmet', hatColor: '#e9b32f', glove: '#2f2f33', prop: 'phone' },
   // Khách
-  baCu: { group: 'Khách', name: 'Bà Sáu', skin: '#eab893', hair: '#c9c6c2', style: 'bun', glasses: true, top: '#8f6fb0', bottom: '#7a7458', skirt: true, shoes: '#7d2f36', prop: 'bag', scale: 0.93 },
-  ongCu: { group: 'Khách', name: 'Ông Ba', skin: '#dfa678', hair: '#b9b5b0', style: 'bald', mustache: true, glasses: true, top: '#5f7a52', bottom: '#a3814f', hat: 'flat', hatColor: '#9a7448', prop: 'cane', scale: 0.95 },
-  beNa: { smile: true, group: 'Khách', name: 'Bé Na', skin: '#f4c7a0', hair: '#2b1d14', style: 'twin', top: '#f2c230', bottom: '#3f8a86', shoes: '#c4372b', button: '#ffffff', prop: 'balloon', scale: 0.7 },
+  baCu: { group: 'Khách', name: 'Bà Sáu', skin: '#eab893', hair: '#c9c6c2', style: 'bun', glasses: true, top: '#8f6fb0', bottom: '#7a7458', skirt: true, shoes: '#7d2f36', prop: 'bag' },
+  ongCu: { group: 'Khách', name: 'Ông Ba', skin: '#dfa678', hair: '#b9b5b0', style: 'bald', mustache: true, glasses: true, top: '#5f7a52', bottom: '#a3814f', hat: 'flat', hatColor: '#9a7448', prop: 'cane' },
+  beNa: { smile: true, group: 'Khách', name: 'Bé Na', skin: '#f4c7a0', hair: '#2b1d14', style: 'twin', top: '#f2c230', bottom: '#3f8a86', shoes: '#c4372b', button: '#ffffff', prop: 'balloon', child: true },
   vanPhong: { group: 'Khách', name: 'Anh Khoa', skin: '#a86b45', hair: '#17100c', top: '#5a4c44', bottom: '#463b35', tie: '#b5332b', prop: 'briefcase' },
-  beBin: { smile: true, group: 'Khách', name: 'Bé Bin', skin: '#eeb98f', hair: '#241812', style: 'short', top: '#3f8fd0', bottom: '#54606e', shorts: true, shortSleeve: true, shoes: '#c4372b', stripes: '#f4f1ea', hat: 'cap', hatColor: '#d9432f', scale: 0.72 },
-  chiHoa: { smile: true, group: 'Khách', name: 'Chị Hoa', skin: '#f5caa5', hair: '#5a3120', style: 'xoa', top: '#5fb3a8', bottom: '#d9697f', skirt: true, shoes: '#f4f1ea', prop: 'bag', scale: 0.97 },
+  beBin: { smile: true, group: 'Khách', name: 'Bé Bin', skin: '#eeb98f', hair: '#241812', style: 'short', top: '#3f8fd0', bottom: '#54606e', shorts: true, shortSleeve: true, shoes: '#c4372b', stripes: '#f4f1ea', hat: 'cap', hatColor: '#d9432f', child: true },
+  chiHoa: { smile: true, group: 'Khách', name: 'Chị Hoa', skin: '#f5caa5', hair: '#5a3120', style: 'xoa', top: '#5fb3a8', bottom: '#d9697f', skirt: true, shoes: '#f4f1ea', prop: 'bag' },
   coChin: { smile: true, group: 'Khách', name: 'Cô Chín', skin: '#e3a97c', hair: '#241812', style: 'braid', top: '#c4503f', bottom: '#4a78a0', hat: 'non-la', hatColor: '#4f8a4a', prop: 'basket' },
 };

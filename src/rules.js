@@ -1,6 +1,6 @@
 // Luật nhập hàng và kho. Không đụng tới màn hình nên chạy test được bằng Node.
 
-export const DAY_SECONDS = 1800; // 30 phút chơi
+export const DAY_SECONDS = 600; // 10 phút chơi
 export const START_MONEY = 2_000_000;
 export const FREEZER_PRICE = 500_000;
 // Tiền thuê mặt bằng thu cuối mỗi ngày. Đóng thiếu thì ghi nợ sang hôm sau và mất uy tín.
@@ -8,32 +8,35 @@ export const RENT = 80_000;
 export const RENT_PENALTY = 1;
 // Sức chứa của kho: chỉ tính hàng chưa bày lên kệ (kể cả hàng đang giao)
 // Kho lạnh chứa chung đồ tủ mát và tủ đông, có tủ đông thì rộng thêm FREEZER_ROOM
-export const CAPACITY = { kho: 200, lanh: 200 };
+export const CAPACITY = { kho: 150, lanh: 80 };
 export const FREEZER_ROOM = 30;
 // Trứng và nước ngọt bày ở tủ mát nhưng lúc cất thì để kho đồ khô
 const DRY_STORED = ['trung', 'nuocNgot'];
 export const roomOf = (goodKey) => (GOODS[goodKey].storage === 'kho' || DRY_STORED.includes(goodKey) ? 'kho' : 'lanh');
-// Mỗi kệ, tủ nâng cấp riêng, tối đa 5 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 10 món
-export const BIG_PRICES = [250_000, 400_000, 600_000, 850_000, 1_100_000]; // giá từng cấp
+// Mỗi kệ, tủ nâng cấp riêng, tối đa 5 cấp: mỗi cấp thì mỗi loại hàng trên đó bày thêm 15 món
+export const BIG_PRICES = [100_000, 150_000, 220_000, 300_000, 400_000]; // giá từng cấp
 export const BIG_MAX = BIG_PRICES.length;
-export const BIG_EXTRA = 10;
+export const BIG_EXTRA = 15;
 // Mở rộng tiệm: kho thêm chỗ và đặt được thêm kệ mới
-export const EXPAND_PRICE = 1_200_000;
-export const EXPAND_STORE = 100;
+export const EXPAND_PRICE = 800_000;
+export const EXPAND_STORE = 50;
 // Mở rộng lần hai (phải mở rộng lần một trước): thêm kho và thêm chỗ cho khách
-export const EXPAND2_PRICE = 2_500_000;
+export const EXPAND2_PRICE = 1_500_000;
 export const EXPAND2_CUSTOMERS = 3;
 // Quầy thu ngân thứ hai, phải thuê thêm thu ngân đứng quầy thì khách mới ra đó
-export const COUNTER_PRICE = 1_500_000;
+export const COUNTER_PRICE = 800_000;
 // Nâng cấp chỗ chứa, mỗi nơi một lần riêng. Nâng cấp kệ, tủ thì chỉ bày được nhiều hơn.
 // prices: giá từng cấp, cấp sau đắt hơn. extra: số chỗ thêm của từng cấp.
 export const STORE_UPGRADES = {
-  kho: { name: 'Kho đồ khô', prices: [200_000, 350_000, 500_000, 650_000, 800_000], extra: [100, 100, 100, 2000, 2000] },
-  lanh: { name: 'Kho lạnh', prices: [250_000, 400_000, 600_000, 800_000, 1_000_000], extra: [100, 100, 100, 2000, 2000] },
+  kho: { name: 'Kho đồ khô', prices: [80_000, 120_000, 180_000, 250_000, 350_000], extra: [50, 75, 100, 150, 200] },
+  lanh: { name: 'Kho lạnh', prices: [100_000, 150_000, 220_000, 300_000, 400_000], extra: [50, 75, 100, 150, 200] },
 };
 export const STORE_MAX = 5; // số cấp nâng được
 const storeLevels = (kho, lanh = kho) => ({ kho, lanh });
-export const EXTRA_PRICE = 400_000;
+export const EXTRA_PRICE = 300_000;
+// Giá đã thu của kệ nay bỏ, để trả lại đúng tiền cho bản lưu cũ
+const REMOVED_SHELF_PRICE = 400_000;
+const REMOVED_BIG_PRICES = [250_000, 400_000, 600_000, 850_000, 1_100_000];
 export const shelfSlots = (state) => (state.expanded ? 3 : 1);
 // Món mở khóa sau này không có chỗ trên kệ sẵn có: phải mua đúng kệ mới bày và bán được
 export const NEW_SHELVES = {
@@ -73,7 +76,7 @@ const packaged = ['mi', 'banh', 'bimBim', 'sua', 'nuocNgot'];
 export const SUPPLIERS = {
   dauNgo: { name: 'Đại lý đầu ngõ', rate: 1, ship: 0, seconds: 10,
     sells: ['rau', 'traiCay', 'trung', ...packaged] },
-  cho: { name: 'Chợ đầu mối', rate: 0.85, ship: 15000, seconds: 300,
+  cho: { name: 'Chợ đầu mối', rate: 0.85, ship: 15000, seconds: 120,
     sells: ['rau', 'traiCay', 'thit', 'ca', 'trung', ...packaged] },
 };
 
@@ -119,7 +122,7 @@ export function setSelling(state, goodKey, on) {
 }
 
 // Sự kiện theo ngày, xoay vòng và báo trước một ngày. hot: món khách hỏi nhiều. fresh: hệ số giá nhập đồ tươi.
-const event = (name, note, extra = {}) => ({ name, note, hot: [], fresh: 1, ...extra });
+const event = (name, note, extra = {}) => ({ name, note, hot: [], fresh: 1, crowd: 1, ...extra });
 export const EVENTS = [
   event('Ngày thường', 'Không có gì đặc biệt.'),
   event('Trời nóng', 'Khách mua nhiều nước ngọt, sữa.', { hot: ['nuocNgot', 'sua'] }),
@@ -128,24 +131,43 @@ export const EVENTS = [
   event('Chợ khan hàng', 'Giá nhập rau, trái cây, thịt, cá đắt hơn 25%.', { fresh: 1.25 }),
   event('Sắp lễ', 'Khách mua nhiều bánh mì, bim bim.', { hot: ['banh', 'bimBim'] }),
 ];
-export const eventFor = (day) => EVENTS[(day - 1) % EVENTS.length];
+// Một năm trong game dài YEAR_DAYS ngày, cuối năm là Tết. crowd: khách đông gấp mấy lần. festive: kiểu trang trí.
+export const YEAR_DAYS = 30;
+const holiday = (name, note, hot) => event(name, note, { hot, crowd: 1.5, festive: 'le' });
+const tet = event('Tết', 'Khách đông gấp đôi, mua nhiều bánh, nước ngọt, trái cây. Giá nhập đồ tươi đắt hơn 20%.',
+  { hot: ['banh', 'nuocNgot', 'traiCay', 'bimBim'], crowd: 2, fresh: 1.2, festive: 'tet' });
+export const HOLIDAYS = {
+  7: holiday('Ngày lễ', 'Khách đông hơn nhiều, mua nhiều nước ngọt, bánh.', ['nuocNgot', 'banh']),
+  15: holiday('Trung thu', 'Khách đông hơn nhiều, mua nhiều bánh, sữa, bim bim.', ['banh', 'sua', 'bimBim']),
+  22: holiday('Ngày lễ', 'Khách đông hơn nhiều, mua nhiều nước ngọt, mì gói.', ['nuocNgot', 'mi']),
+  28: tet, 29: tet, 30: tet,
+};
+export const eventFor = (day) => HOLIDAYS[((day - 1) % YEAR_DAYS) + 1] ?? EVENTS[(day - 1) % EVENTS.length];
 export const FRESH = ['rau', 'traiCay', 'thit', 'ca'];
 
 // Mục tiêu trong ngày: ngày nào cũng đủ ba mục, đạt mục nào thưởng mục đó lúc sang ngày mới.
-export const GOAL_REWARD = 50_000;
-export const GOAL_REPUTATION = 1;
 export const MAX_REPUTATION = 300;
+// Dễ thì thưởng ít, khó mới được nhiều tiền và uy tín
+const goal = (level, name, reward, done, progress, reputation = 0) => ({ level, name, reward, reputation, done, progress });
+const vnd = (n) => `${n.toLocaleString('vi-VN')}đ`;
 export const GOALS = [
-  { name: 'Bán cho 20 khách', done: (s) => s.served >= 20, progress: (s) => `${s.served}/20 khách` },
-  { name: 'Bán được 800.000đ tiền hàng', done: (s) => s.revenue >= 800_000,
-    progress: (s) => `${s.revenue.toLocaleString('vi-VN')}đ / 800.000đ` },
-  { name: 'Không quá 3 khách bỏ về, bán ít nhất 15 khách', done: (s) => s.served >= 15 && s.lost <= 3,
-    progress: (s) => `đã bán ${s.served}/15 · bỏ về ${s.lost}/3` },
+  goal('Dễ', 'Bán cho 10 khách', 10_000, (s) => s.served >= 10, (s) => `${s.served}/10 khách`),
+  goal('Dễ', 'Đặt một đơn ở chợ đầu mối', 10_000, (s) => s.market > 0, (s) => `${Math.min(s.market, 1)}/1 đơn`),
+  goal('Vừa', 'Bán cho 25 khách', 30_000, (s) => s.served >= 25, (s) => `${s.served}/25 khách`),
+  goal('Vừa', 'Bán được 400.000đ tiền hàng', 30_000, (s) => s.revenue >= 400_000,
+    (s) => `${vnd(s.revenue)} / 400.000đ`),
+  goal('Khó', 'Bán cho 40 khách, không quá 3 khách bỏ về', 80_000, (s) => s.served >= 40 && s.lost <= 3,
+    (s) => `đã bán ${s.served}/40 · bỏ về ${s.lost}/3`, 1),
 ];
-export const goalsDone = (stats) => GOALS.filter((goal) => goal.done(stats)).length;
+export const goalsDone = (stats) => GOALS.filter((g) => g.done(stats)).length;
+export function goalRewards(stats) {
+  const done = GOALS.filter((g) => g.done(stats));
+  const sum = (field) => done.reduce((total, g) => total + g[field], 0);
+  return { count: done.length, money: sum('reward'), reputation: sum('reputation') };
+}
 
-// Số khách vào mỗi phút: 7 người, cộng thêm 0,1 cho mỗi điểm uy tín
-export const customersPerMinute = (reputation) => 7 + reputation * 0.1;
+// Số khách vào mỗi phút: 5 người, cộng thêm 0,03 cho mỗi điểm uy tín
+export const customersPerMinute = (reputation) => 5 + reputation * 0.03;
 // Số khách được ở trong tiệm cùng lúc. Đủ số này thì khách mới đợi có người ra.
 export const maxInside = (reputation) => (reputation < 10 ? 3 : reputation < 30 ? 4 : 6);
 // Uy tín càng cao càng dễ có khách đi cùng lúc: từ ★10 có thể 2 người, từ ★30 có thể 3 người
@@ -209,12 +231,67 @@ function coverFromBank(state, due) {
   state.money += need;
 }
 
-export const emptyStats = () => ({ revenue: 0, spent: 0, served: 0, lost: 0 });
+// Vay vốn: lãi tính trên gốc mỗi ngày, hết ngày hạn thì ngân hàng tự thu.
+// Lãi vay phải cao hơn lãi gửi, không thì vay rồi gửi lại là có lời.
+export const LOAN_RATE = 0.03;
+export const LOAN_LATE_RATE = 0.06; // lãi sau khi quá hạn
+export const LOAN_DAYS = 5; // tính cả ngày vay
+export const LOAN_PENALTY = 2; // uy tín mất mỗi ngày còn nợ quá hạn
+// Hạn mức tính trên tổng tiền gốc còn nợ, vay được nhiều lần, mỗi khoản một hạn riêng
+export const loanLimit = (state) => Math.min(5_000_000, 1_000_000 + state.reputation * 50_000);
+export const loanRoom = (state) => Math.max(0, loanLimit(state) - state.loans.reduce((sum, l) => sum + l.principal, 0));
+const owedOn = (loan) => loan.principal + loan.interest;
+export const loanOwed = (state) => state.loans.reduce((sum, loan) => sum + owedOn(loan), 0);
+
+export function borrow(state, amount) {
+  if (state.loans.some((loan) => state.day > loan.due)) return fail('Đang có khoản quá hạn, trả xong mới vay tiếp được.');
+  if (!wholeAmount(amount)) return fail('Nhập số tiền lớn hơn 0.');
+  if (amount > loanRoom(state)) return fail('Vượt quá hạn mức được vay.');
+  state.money += amount;
+  state.loans.push({ amount, principal: amount, interest: 0, due: state.day + LOAN_DAYS - 1 });
+  return { ok: true };
+}
+
+// Trả khoản tới hạn sớm nhất trước, mỗi khoản trả lãi rồi mới tới gốc
+function payLoans(state, amount) {
+  state.money -= amount;
+  for (const loan of state.loans) {
+    const paid = Math.min(amount, owedOn(loan));
+    const interest = Math.min(paid, loan.interest);
+    loan.interest -= interest;
+    loan.principal -= paid - interest;
+    amount -= paid;
+  }
+  state.loans = state.loans.filter(owedOn);
+}
+
+export function repay(state, amount) {
+  if (!state.loans.length) return fail('Đang không nợ ngân hàng.');
+  if (!wholeAmount(amount)) return fail('Nhập số tiền lớn hơn 0.');
+  if (amount > loanOwed(state)) return fail('Nhiều hơn số đang nợ.');
+  if (amount > state.money) return fail('Không đủ tiền mặt.');
+  payLoans(state, amount);
+  return { ok: true };
+}
+
+// Cuối ngày: cộng lãi, khoản nào tới hạn thì thu. Trả về số vừa thu và số còn thiếu, chưa khoản nào tới hạn thì null.
+function chargeLoans(state) {
+  for (const loan of state.loans) loan.interest += Math.round(loan.principal * (state.day > loan.due ? LOAN_LATE_RATE : LOAN_RATE));
+  const owed = state.loans.filter((loan) => state.day >= loan.due).reduce((sum, loan) => sum + owedOn(loan), 0);
+  if (!owed) return null;
+  coverFromBank(state, owed);
+  const paid = Math.min(state.money, owed);
+  payLoans(state, paid);
+  if (paid < owed) state.reputation = Math.max(0, state.reputation - LOAN_PENALTY);
+  return { paid, left: owed - paid };
+}
+
+export const emptyStats = () => ({ revenue: 0, spent: 0, upgrades: 0, market: 0, served: 0, lost: 0 });
 
 export function newGame() {
   return {
-    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, expanded2: false, counter2: false, extra: [], stock: [], orders: [],
-    reputation: 0, trust: 0, shortage: 0, walkouts: 0, priceTable: 2, tutorial: null, best: 0, prices: {}, off: {}, announced: [], shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
+    day: 1, time: 0, money: START_MONEY, bank: 0, deposits: [], loans: [], freezer: false, store: storeLevels(0), big: {}, expanded: false, expanded2: false, counter2: false, extra: [], stock: [], orders: [], partner: false, wholesale: [], lastWholesale: [], lastOfferDay: 0, bulkPrices: {},
+    reputation: 0, trust: 0, shortage: 0, shortchanged: 0, walkouts: 0, priceTable: 2, tutorial: null, best: 0, prices: {}, off: {}, announced: [], shelf: {}, incoming: {}, staff: {}, debt: 0, stats: emptyStats(),
   };
 }
 
@@ -229,14 +306,28 @@ export function quote(supplierKey, items, day = 1) {
   return { goods, ship, total: goods + ship };
 }
 
+// Nơi khác bán đủ các món này mà rẻ hơn thì trả về nơi đó và số tiền đỡ được
+export function cheaperElsewhere(supplierKey, items, day = 1) {
+  const keys = Object.keys(items);
+  if (!keys.length) return null;
+  const { total } = quote(supplierKey, items, day);
+  let best = null;
+  for (const [key, { sells }] of Object.entries(SUPPLIERS)) {
+    if (key === supplierKey || !keys.every((good) => sells.includes(good))) continue;
+    const saving = total - quote(key, items, day).total;
+    if (saving > (best?.saving ?? 0)) best = { key, saving };
+  }
+  return best;
+}
+
 export function stockOf(state, goodKey) {
   return state.stock.reduce((sum, lot) => sum + (lot.good === goodKey ? lot.qty : 0), 0);
 }
 
 // Hàng về nằm trong thùng, phải xếp lên kệ thì khách mới mua được.
-export const SHELF_MAX = 20;
-// Tủ mát, tủ đông: mỗi loại hàng bày từ 25 món, mỗi cấp thêm 15, tối đa 100
-const FRIDGE_SIZE = { base: 25, extra: 15 };
+export const SHELF_MAX = 30;
+// Tủ mát, tủ đông: mỗi loại hàng bày từ 30 món, mỗi cấp thêm 15. Kệ đầy đủ bán chừng một ngày đầu.
+const FRIDGE_SIZE = { base: 30, extra: 15 };
 export const shelfSize = (area, level) => {
   const { base, extra } = area === 'mat' || area === 'dong' ? FRIDGE_SIZE : { base: SHELF_MAX, extra: BIG_EXTRA };
   return base + level * extra;
@@ -288,7 +379,7 @@ export const AREAS = {
 };
 export const areaOf = (goodKey) => Object.keys(AREAS).find((area) => AREAS[area].goods.includes(goodKey));
 // Số món trong thùng còn xếp được lên kệ này
-export const waiting = (state, area) => AREAS[area].goods
+export const waiting = (state, area, goods = AREAS[area].goods) => goods
   .reduce((sum, key) => sum + Math.max(0, Math.min(inBoxes(state, key), shelfMax(state, key) - onShelf(state, key))), 0);
 // Nhân viên ra xếp khi có hàng mới về mà kệ còn chỗ, hoặc món sắp vơi mà trong kho còn hàng
 export const needsStaff = (state, area) => AREAS[area].goods.some((key) => (lowShelf(state, key) && inBoxes(state, key) > 0)
@@ -329,8 +420,13 @@ export function hire(state, key) {
 export function fire(state, key) {
   if (!state.staff[key]) return fail('Chưa thuê.');
   delete state.staff[key];
-  state.money = Math.max(0, state.money - STAFF[key].wage);
-  return { ok: true };
+  // Thiếu tiền mặt thì rút ngân hàng, vẫn thiếu thì ghi nợ vào tiền thuê
+  const { wage } = STAFF[key];
+  coverFromBank(state, wage);
+  const paid = Math.min(state.money, wage);
+  state.money -= paid;
+  state.debt += wage - paid;
+  return { ok: true, owed: wage - paid };
 }
 
 export const rentDue = (state) => RENT + state.debt;
@@ -389,6 +485,7 @@ export function placeOrder(state, supplierKey, items) {
 
   state.money -= total;
   state.stats.spent += total;
+  if (supplierKey === 'cho') state.stats.market += 1;
   const fast = state.staff.giaoHang;
   state.orders.push({
     supplier: supplierKey,
@@ -407,7 +504,10 @@ export function cancelOrder(state, order) {
   const { total } = quote(order.supplier, order.items, order.day);
   state.orders.splice(i, 1);
   state.money += total;
-  if (order.day === state.day) state.stats.spent = Math.max(0, state.stats.spent - total);
+  if (order.day === state.day) {
+    state.stats.spent = Math.max(0, state.stats.spent - total);
+    if (order.supplier === 'cho') state.stats.market = Math.max(0, state.stats.market - 1);
+  }
   return { ok: true, total };
 }
 
@@ -416,11 +516,13 @@ function upgrade(state, flag, price) {
   if (state[flag]) return fail('Đã mua rồi.');
   if (state.money < price) return fail('Không đủ tiền.');
   state.money -= price;
-  state.stats.spent += price;
+  state.stats.upgrades += price;
   state[flag] = true;
   return { ok: true };
 }
-export const buyFreezer = (state) => upgrade(state, 'freezer', FREEZER_PRICE);
+// Tủ đông chỉ bán khi uy tín đủ để bán thịt, cá, mua sớm hơn thì để không
+export const buyFreezer = (state) => (!state.freezer && state.reputation < UNLOCKS.thit
+  ? fail(`Cần uy tín ★ ${UNLOCKS.thit} mới mua được tủ đông.`) : upgrade(state, 'freezer', FREEZER_PRICE));
 export const buyExpand = (state) => upgrade(state, 'expanded', EXPAND_PRICE);
 export const buyExpand2 = (state) => (state.expanded ? upgrade(state, 'expanded2', EXPAND2_PRICE) : fail('Cần mở rộng tiệm lần một trước.'));
 export const buyCounter = (state) => upgrade(state, 'counter2', COUNTER_PRICE);
@@ -435,7 +537,7 @@ export function buyStore(state, storage) {
 function pay(state, price) {
   if (state.money < price) return fail('Không đủ tiền.');
   state.money -= price;
-  state.stats.spent += price;
+  state.stats.upgrades += price;
   return { ok: true };
 }
 // area: một khóa trong AREAS
@@ -473,10 +575,10 @@ export function migrate(state) {
   state.deposits = state.deposits.map(({ amount, interest, left }) => ({ amount, interest, left: Math.min(left, BANK_LOCK_DAYS) }));
   // Kệ không còn nữa thì trả lại tiền mua kệ và tiền nâng cấp
   const gone = state.extra.filter((key) => !NEW_SHELVES[key]);
-  state.money += gone.length * EXTRA_PRICE;
+  state.money += gone.length * REMOVED_SHELF_PRICE;
   state.extra = state.extra.filter((key) => NEW_SHELVES[key]);
   for (const area of ['tam', 'giat']) {
-    state.money += BIG_PRICES.slice(0, Number(state.big[area] ?? 0)).reduce((sum, price) => sum + price, 0);
+    state.money += REMOVED_BIG_PRICES.slice(0, Number(state.big[area] ?? 0)).reduce((sum, price) => sum + price, 0);
     delete state.big[area];
   }
   refundRemoved(state);
@@ -524,6 +626,10 @@ export function readSave(text) {
     const state = migrate({ ...newGame(), ...data, priceTable: 2, stats: { ...emptyStats(), ...data.stats } });
     state.reputation = Math.min(MAX_REPUTATION, state.reputation);
     state.best = Math.min(MAX_REPUTATION, state.best);
+    delete state.preorders; // bản lưu còn đơn đặt trước (đã bỏ)
+    // Bản lưu lúc chỉ vay được một khoản
+    if (data.loan) state.loans = [{ amount: data.loan.principal, ...data.loan }];
+    delete state.loan;
     // Bản lưu cũ: món đã từng mở thì giữ nguyên công tắc đang có
     if (!data.announced) state.announced = Object.keys(UNLOCKS).filter((key) => Math.max(state.best, state.reputation) >= UNLOCKS[key]);
     return state;
@@ -552,9 +658,10 @@ export function tick(state, seconds) {
 
 export function nextDay(state) {
   // Thưởng mục tiêu trước, để còn tiền trả lương và tiền thuê
-  const goals = goalsDone(state.stats);
-  state.money += goals * GOAL_REWARD;
-  state.reputation = Math.min(MAX_REPUTATION, state.reputation + goals * GOAL_REPUTATION);
+  const reward = goalRewards(state.stats);
+  const goals = reward.count;
+  state.money += reward.money;
+  state.reputation = Math.min(MAX_REPUTATION, state.reputation + reward.reputation);
   state.best = Math.max(state.best, state.reputation);
   const matured = accrue(state);
   // Trả lương ngày vừa xong, không đủ tiền thì người đó nghỉ
@@ -568,10 +675,11 @@ export function nextDay(state) {
     }
   }
   const rent = payRent(state);
+  const loan = chargeLoans(state);
   state.day += 1;
   state.time = 0;
   state.stats = emptyStats();
-  return { arrived: deliver(state), quit, rent, goals, matured };
+  return { arrived: deliver(state), quit, rent, goals, bonus: reward.money, matured, loan };
 }
 
 // Lấy hàng khỏi kho, lô về trước lấy trước.

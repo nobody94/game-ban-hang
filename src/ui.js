@@ -1,11 +1,15 @@
 // Điều khiển trò chơi: thanh trên cùng, bảng quản lý, khách mua hàng, tính tiền, tổng kết ngày.
 import {
   BIG_PRICES, BIG_MAX, bigLevel, shelfSize, EXPAND_PRICE, EXPAND_STORE, EXTRA_PRICE, NEW_SHELVES, buyShelf, buyStore, STORE_UPGRADES, STORE_MAX, atDoor, inStore, doorKeys, putAway, stowExtra, hasArea, newShelfOf, buyBig, buyExpand, shelfSlots, CAPACITY, COUNTER_PRICE, buyCounter, EXPAND2_PRICE, EXPAND2_CUSTOMERS, buyExpand2, inBoxes, maxOrder, roomTotal, roomOf, FREEZER_ROOM, DAY_SECONDS, FREEZER_PRICE, GOODS, STORAGE_NAMES, SUPPLIERS, UNLOCKS,
-  STAFF, hire, fire, wagesDue, AREAS, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, GOAL_REWARD, GOAL_REPUTATION, buyFreezer, isUnlocked, newlyUnlocked, cancelOrder, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
+  STAFF, hire, fire, wagesDue, AREAS, shelfMax, capacityOf, eventFor, areaOf, onShelf, shelveArea, waiting, customersPerMinute, groupSize, maxInside, deposit, withdraw, interestDue, lockedTotal, BANK_LOCK_DAYS, BANK_RATE, BANK_MAX_INTEREST, GOALS, goalsDone, goalRewards, borrow, repay, loanRoom, loanOwed, LOAN_RATE, LOAN_LATE_RATE, LOAN_DAYS, LOAN_PENALTY, cheaperElsewhere, buyFreezer, isUnlocked, newlyUnlocked, cancelOrder, TIERS, isSelling, setSelling, RENT_PENALTY, rentDue, newGame, nextDay, readSave, needsStaff, spareArea, placeOrder, quote, stockOf, tick, unitPrice,
 } from './rules.js';
 import {
-  addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
+  addTrust, basePrice, basketTotal, checkout, customerPays, lacksGoods, loseCustomer, makeCustomer, SHORT_STEP, SHORTCHANGE_STEP, sellPrice, setPrice, shopFor, walkOut, WALKOUT_STEP,
 } from './shop.js';
+import {
+  canSign, deliverWholesale, endPartner, expireWholesale, orderWholesale, shortOf, signPartner, setWholesalePrice, wholesaleMax, wholesalePay, wholesaleLine, wholesaleUnit,
+  PARTNER, SHIP_FEE, DOUBLE_NEED, PRICE_STEP, WHOLESALE_NEED, WHOLESALE_PENALTY,
+} from './wholesale.js';
 import * as stage from './scene.js';
 import { showStart } from './start.js';
 import { runTutorial } from './tutorial.js';
@@ -25,6 +29,22 @@ const ROUTES = {
 };
 const COUNTER = [2.2, 2.45];
 const routeTo = (area) => ROUTES[area] ?? [[0.4, -0.4], stage.standOf(area)];
+// Nước ngọt nằm ở tủ mát riêng, cạnh tủ trứng sữa
+const DRINKS = [4.45, -3.0];
+const standFor = (key) => (key === 'nuocNgot' ? DRINKS : routeTo(areaOf(key)).at(-1));
+// Khách đi một vòng tiệm theo thứ tự này, mỗi kệ có món cần mua thì ghé một lần
+const TOUR = ['rau', 'ke', 'dong', 'mat', 'ngot'];
+function stopsFor(wants) {
+  const stops = new Map();
+  const place = (key) => TOUR.indexOf(areaOf(key)) + (key === 'nuocNgot' ? 0.5 : 0);
+  for (const key of Object.keys(wants).sort((a, b) => place(a) - place(b))) {
+    const spot = standFor(key);
+    const stop = stops.get(String(spot)) ?? { spot, items: {} };
+    stop.items[key] = wants[key];
+    stops.set(String(spot), stop);
+  }
+  return [...stops.values()];
+}
 const EXIT = [0.2, 5.3];
 // Chỗ đứng chờ sau người đang tính tiền
 // Cách kê quầy (xem setCounters trong scene.js) và hàng chờ của từng quầy, điểm đầu là chỗ đứng tính tiền
@@ -49,7 +69,10 @@ let visit = 0;
 let due = 1; // số khách đến lượt vào, cộng dần mỗi giây theo uy tín
 let carts = Object.fromEntries(Object.keys(SUPPLIERS).map((key) => [key, {}]));
 let tab = 'dat';
+let bankTab = 'gui'; // tab con của ngân hàng: gửi tiền hay vay vốn
+let loansOpen = false; // đang mở danh sách khoản vay
 let stockTab = 'kho'; // tab con của bảng Kho: đồ khô hay đồ lạnh
+let priceTab = 'le'; // tab con của bảng Giá bán: bán lẻ hay bán sỉ
 let upgradeTab = 'them'; // tab con của bảng Nâng cấp: mua thêm hay từng kệ
 let tabRefresh = false;
 const jobs = []; // các kệ đang chờ chủ tiệm ra xếp
@@ -59,7 +82,14 @@ let supplier = 'dauNgo';
 
 const $ = (id) => document.getElementById(id);
 const money = (n) => `${n.toLocaleString('vi-VN')}đ`;
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+// Chờ ms mili giây, không tính lúc đang tạm dừng
+const wait = async (ms) => {
+  for (let passed = 0; passed < ms;) {
+    const slice = Math.min(100, ms - passed);
+    await new Promise((done) => setTimeout(done, slice));
+    if (!paused) passed += slice;
+  }
+};
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -67,10 +97,15 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const pendingNotes = []; // chỉ hiện 3 thông báo một lúc, còn lại chờ tới lượt
 function toast(text) {
+  if ($('bao').children.length >= 3) { pendingNotes.push(text); return; }
   const note = el('div', { className: 'o', textContent: text });
   $('bao').append(note);
-  setTimeout(() => note.remove(), 4000);
+  setTimeout(() => {
+    note.remove();
+    if (pendingNotes.length) toast(pendingNotes.shift());
+  }, 4000);
 }
 
 function save() {
@@ -128,12 +163,19 @@ function renderBar() {
   $('muc-tieu').textContent = `Mục tiêu ngày ${goalsDone(state.stats)}/${GOALS.length}`;
   $('so-don').textContent = state.orders.length ? ` (${state.orders.length})` : '';
   $('mo').textContent = open ? 'Đóng cửa' : state.time >= DAY_SECONDS ? 'Tổng kết ngày' : 'Mở cửa';
+  $('ban-si').hidden = !state.partner && !state.wholesale.length && !canSign(state);
+  $('ban-si').textContent = state.partner || state.wholesale.length ? `Bán sỉ (${state.wholesale.length})` : 'Bán sỉ';
+  stage.setFestive(eventFor(state.day).festive);
+  stage.setFrozen(paused);
+  stage.setDaylight(state.time / DAY_SECONDS);
   stage.setExpanded(state.expanded2 ? 2 : state.expanded ? 1 : 0);
   stage.setCounters(counterLayout());
   stage.setExtraShelves(state.extra.map((area) => ({ area, ...NEW_SHELVES[area] })));
   stage.setStock((key) => onShelf(state, key), (key) => shelfMax(state, key));
   stage.setBoxes(doorKeys(state).length > 0);
-  stage.setShelfHints((area) => (claimed(area) ? 0 : waiting(state, area)));
+  stage.setDelivery(state.staff.giaoHang && state.orders.length
+    ? Math.max(0, Math.min(...state.orders.map((order) => order.time)) - state.time) : 0);
+  stage.setShelfHints((area, goods) => (claimed(area) ? 0 : waiting(state, area, goods)));
 }
 
 // ---- Tab đặt hàng ----
@@ -143,6 +185,11 @@ function renderTotal() {
   const { goods, ship, total } = quote(supplier, items, state.day);
   $('tong').textContent = empty ? 'Chưa chọn món nào.' : ship ? `Hàng ${money(goods)} + ship ${money(ship)} = ${money(total)}` : `Tổng ${money(total)} (miễn phí ship)`;
   $('dat').disabled = empty;
+  const other = cheaperElsewhere(supplier, items, state.day);
+  if (other) {
+    const { name, seconds } = SUPPLIERS[other.key];
+    $('tong').textContent += `. Mua ở ${name.toLowerCase()} rẻ hơn ${money(other.saving)}, giao sau ${duration(seconds / (state.staff.giaoHang ? 2 : 1))}.`;
+  }
 }
 
 function setQty(key, qty, input) {
@@ -215,8 +262,24 @@ function appendByTier(body, keys, row) {
 
 // ---- Tab giá bán ----
 function renderPrices(body) {
+  // Chưa đủ uy tín bán sỉ thì chỉ có giá lẻ, khỏi cần tab
+  const bulk = state.partner || canSign(state);
+  if (bulk) {
+    const tabs = { le: 'Giá bán lẻ', si: 'Giá bán sỉ' };
+    body.append(el('div', { className: 'noi hai' }, ...Object.entries(tabs).map(([key, name]) => el('button', {
+      textContent: name, className: key === priceTab ? 'chon' : '',
+      onclick: () => { priceTab = key; render(); },
+    }))));
+  }
+  if (bulk && priceTab === 'si') renderBulkPrices(body);
+  else renderRetailPrices(body);
+}
+
+const unlockedGoods = () => Object.keys(GOODS).filter((k) => isUnlocked(state, k));
+
+function renderRetailPrices(body) {
   body.append(el('p', { className: 'ghi', textContent: 'Giá cao lời nhiều, nhưng quá khoảng 1,6 lần giá gốc là khách dễ chê đắt.' }));
-  appendByTier(body, Object.keys(GOODS).filter((k) => isUnlocked(state, k)), (key) => {
+  appendByTier(body, unlockedGoods(), (key) => {
     const value = el('strong', { className: 'gia' });
     const note = el('small');
     const show = () => {
@@ -242,6 +305,27 @@ function renderPrices(body) {
     return el('div', { className: `dong-hang${state.off[key] ? ' tat-ban' : ''}` },
       el('div', { className: 'ten' }, GOODS[key].name, note), step('−', -500), value, step('+', 500),
       el('label', { className: 'cong-tac' }, toggle, el('span', { textContent: state.off[key] ? 'Tắt' : 'Bán' })));
+  });
+}
+
+function renderBulkPrices(body) {
+  body.append(el('p', { className: 'ghi', textContent: 'Giá sỉ chỉnh từ giá gốc tới mức Cô Tư chịu mua (tối đa 1,3 lần, và luôn dưới giá lẻ).' }));
+  appendByTier(body, unlockedGoods(), (key) => {
+    const value = el('strong', { className: 'gia' });
+    const note = el('small');
+    const show = () => {
+      const price = wholesaleUnit(state, key);
+      value.textContent = money(price);
+      note.textContent = `Giá gốc: ${money(GOODS[key].price)}${price >= wholesaleMax(state, key) ? ' · tối đa' : ''}`;
+    };
+    const step = (text, d) => el('button', {
+      textContent: text,
+      ariaLabel: `${d < 0 ? 'Giảm' : 'Tăng'} giá sỉ ${GOODS[key].name}`,
+      onclick: () => { setWholesalePrice(state, key, wholesaleUnit(state, key) + d); show(); save(); },
+    });
+    show();
+    return el('div', { className: `dong-hang${state.off[key] ? ' tat-ban' : ''}` },
+      el('div', { className: 'ten' }, GOODS[key].name, note), step('−', -PRICE_STEP), value, step('+', PRICE_STEP));
   });
 }
 
@@ -338,6 +422,7 @@ function renderStaff(body) {
         className: 'xep', textContent: has ? 'Cho nghỉ' : 'Thuê', disabled: locked,
         onclick: () => {
           const result = has ? fire(state, key) : hire(state, key);
+          if (result.owed) toast(`Không đủ tiền trả lương hôm nay, ghi nợ ${money(result.owed)} vào tiền thuê.`);
           if (!result.ok) return toast(result.error);
           toast(has ? `${info.name} đã nghỉ.` : `Đã thuê ${info.name.toLowerCase()}.`);
           stage.setStaff(state.staff);
@@ -349,13 +434,13 @@ function renderStaff(body) {
 }
 
 // ---- Nâng cấp cửa hàng ----
-function upgradeRow(body, { name, note, price, owned, buy, done, times = 'mua một lần' }) {
+function upgradeRow(body, { name, note, price, owned, buy, done, times = 'mua một lần', locked = '' }) {
   body.append(el('div', { className: 'dong-hang' },
     el('div', { className: 'ten' }, name,
       el('small', { textContent: note }),
       el('small', { textContent: `Giá ${money(price)}, ${times}` })),
     el('button', {
-      className: 'xep', textContent: owned ? 'Đã có' : 'Mua', disabled: owned,
+      className: 'xep', textContent: owned ? 'Đã có' : locked || 'Mua', disabled: owned || Boolean(locked),
       onclick: () => {
         const result = buy(state);
         if (!result.ok) return toast(result.error);
@@ -395,6 +480,7 @@ function renderShelfUpgrades(body) {
 function renderShopUpgrades(body) {
   upgradeRow(body, {
     name: 'Tủ đông', price: FREEZER_PRICE, owned: state.freezer, buy: buyFreezer,
+    locked: !state.freezer && state.reputation < UNLOCKS.thit ? `Cần ★ ${UNLOCKS.thit}` : '',
     note: `Thêm tủ đông vào tiệm, được nhập thịt và cá (mở ở uy tín ★ ${UNLOCKS.thit}). Kho lạnh chứa thêm ${FREEZER_ROOM} món.`,
     done: () => { toast('Đã lắp tủ đông, giờ nhập được thịt và cá. Muốn bán thì bật ở mục Giá bán.'); stage.setFreezer(true); },
   });
@@ -505,7 +591,7 @@ const TABS = { nv: renderStaff, nc: renderUpgrades, dat: renderOrder, gia: rende
 function render() {
   renderBar();
   const body = $('noi-dung');
-  const view = tab + supplier + upgradeTab + stockTab;
+  const view = tab + supplier + upgradeTab + stockTab + priceTab;
   const scroll = body.dataset.view === view ? body.scrollTop : 0;
   body.dataset.view = view;
   body.replaceChildren();
@@ -529,10 +615,14 @@ function announce(orders) {
 }
 
 // ---- Khách mua hàng ----
-function leaveScene() {
+// keepLeaving: khách đang ra về thì cứ để họ đi tiếp
+function leaveScene(keepLeaving = false) {
   visit += 1;
   $('tinh').hidden = true;
-  for (const customer of customers) removeCustomer(customer);
+  for (const customer of customers) {
+    if (keepLeaving && customer.leaving) customer.say.hidden = true;
+    else removeCustomer(customer);
+  }
   lines = [[], []];
 }
 
@@ -540,6 +630,15 @@ function removeCustomer(customer) {
   customer.say.remove();
   if (customer.person) stage.remove(customer.person);
   customers.delete(customer);
+}
+
+// Hàng khách đang cầm, chưa trả tiền
+function heldGoods() {
+  const held = {};
+  for (const customer of customers) {
+    for (const [key, qty] of Object.entries(customer.basket ?? {})) held[key] = (held[key] ?? 0) + qty;
+  }
+  return held;
 }
 
 function followBubble() {
@@ -555,52 +654,72 @@ function followBubble() {
 // Một lượt khách vào, có thể đi 2-3 người. Không cần đợi khách trước ra.
 // Lúc hướng dẫn thì mỗi lần chỉ có một người.
 function welcome() {
-  const room = (state.tutorial === null ? maxInside(state.reputation) + (state.expanded2 ? EXPAND2_CUSTOMERS : 0) : 1) - customers.size;
+  const room = (state.tutorial === null ? maxInside(state.reputation) + (state.expanded2 ? EXPAND2_CUSTOMERS : 0) : 1) - [...customers].filter((c) => !c.leaving).length; // người đang ra về không tính
   if (room <= 0) return;
   const size = Math.min(room, state.tutorial === null ? groupSize(state.reputation) : 1);
   due -= size; // đi nhóm thì lượt sau tới chậm hơn, giữ đúng số khách mỗi phút
-  for (let i = 0; i < size; i++) serveCustomer(i);
+  const side = streetSide(); // đi cùng nhóm thì tới từ cùng một đầu đường
+  for (let i = 0; i < size; i++) serveCustomer(i, side);
 }
 
-async function serveCustomer(order) {
+const streetSide = () => (Math.random() < 0.5 ? -1 : 1);
+
+// Ra cửa rồi đi hết đường mới biến mất
+async function walkAway(customer) {
+  customer.leaving = true;
+  await stage.walk(customer.person, [EXIT]);
+  if (!customers.has(customer)) return; // đã bị dọn khỏi cảnh
+  customer.say.hidden = true;
+  await stage.depart(customer.person, streetSide());
+  if (customers.has(customer)) removeCustomer(customer);
+}
+
+async function serveCustomer(order, side) {
   const id = visit; // đóng cửa thì visit tăng, khách đang dở bỏ ngang
   const gone = () => id !== visit;
   const shopper = makeCustomer(state, Math.random, state.tutorial !== null);
-  const first = Object.keys(shopper.wants)[0];
-  if (!first) return;
+  if (!Object.keys(shopper.wants).length) return;
   const look = LOOKS[Math.floor(Math.random() * LOOKS.length)];
-  // Người đi cùng đứng lệch ra để không chồng lên nhau
-  const route = routeTo(areaOf(first));
-  const [x, z] = route.at(-1);
-  route[route.length - 1] = [x + order * 0.6, z + order * 0.35];
   const say = el('div', { className: 'noi-chuyen', hidden: true });
   document.body.append(say);
   const customer = { person: null, say };
   customers.add(customer);
   await wait(order * 900);
   if (gone()) return;
-  const person = stage.spawn(look);
+  const person = stage.spawn(look, side);
   customer.person = person;
-  sound.bell();
   const speak = (text) => { say.textContent = text; say.hidden = false; };
 
-  await stage.walk(person, route);
+  await stage.enter(person, [EXIT[0] + order * 0.6, EXIT[1]]);
   if (gone()) return;
-  speak(`Cho ${listItems(shopper.wants).toLowerCase()}`);
-  await wait(1600);
-  if (gone()) return;
-  say.hidden = true;
+  sound.bell();
+
+  for (const { spot: [x, z], items } of stopsFor(shopper.wants)) {
+    // Người đi cùng đứng lệch ra để không chồng lên nhau
+    await stage.walk(person, [[x + order * 0.6, z + order * 0.35]]);
+    if (gone()) return;
+    speak(`Lấy ${listItems(items).toLowerCase()}`);
+    await wait(1200);
+    if (gone()) return;
+    say.hidden = true;
+  }
   // Quầy 2 có người đứng thì chọn quầy ít người hơn. Bằng nhau thì ra quầy 2 vì ở đó tính tự động.
   const desk = state.counter2 && state.staff.thuNgan2 && lines[1].length <= lines[0].length ? 1 : 0;
   const line = lines[desk];
   // Đang xếp ở quầy 2 mà đổi cách kê thì vẫn còn hàng chờ tương ứng
   const queue = () => QUEUES[counterLayout()][desk] ?? QUEUES.doi[desk];
   // Xếp hàng ở quầy, người trước đi thì nhích lên
-  const standing = () => queue()[Math.min(line.indexOf(customer), queue().length - 1)];
+  const standing = () => {
+    const spots = queue();
+    const at = Math.max(0, line.indexOf(customer));
+    if (at < spots.length) return spots[at];
+    const [x, z] = spots[spots.length - 1 - ((at - spots.length) % (spots.length - 1))];
+    return [x, z - (desk && counterLayout() === 'doi' ? 1.4 : 0.75)];
+  };
   line.push(customer);
   customer.waited = 0; // số giây đứng chờ tới lượt, đếm ở đồng hồ game
   let spot = standing();
-  await stage.walk(person, [...route.slice(0, -1).reverse(), spot]);
+  await stage.walk(person, [spot]);
   for (;;) {
     if (gone()) return;
     // Chờ tới lượt lâu quá thì bỏ về, không đợi nữa
@@ -612,12 +731,11 @@ async function serveCustomer(order) {
       save();
       await wait(900);
       if (gone()) return;
-      await stage.walk(person, [EXIT]);
-      if (!gone()) removeCustomer(customer);
+      await walkAway(customer);
       return;
     }
     const next = standing();
-    if (next !== spot) {
+    if (String(next) !== String(spot)) {
       spot = next;
       await stage.walk(person, [spot]);
     } else {
@@ -627,7 +745,9 @@ async function serveCustomer(order) {
     }
   }
 
-  const { basket, missing, expensive } = shopFor(state, shopper);
+  const held = heldGoods();
+  const { basket, missing, expensive } = shopFor(state, shopper, held);
+  customer.basket = basket;
   // Lúc hướng dẫn thì không phạt
   const short = state.tutorial === null && lacksGoods(shopper, { basket, missing });
   const complaints = [
@@ -649,6 +769,7 @@ async function serveCustomer(order) {
     speak('Cảm ơn nhé!');
     sound.sale();
   }
+  customer.basket = null;
   if (gone()) return;
   if (tab !== 'dat' && !$('bang').hidden) render();
   renderBar();
@@ -656,9 +777,7 @@ async function serveCustomer(order) {
   await wait(900);
   if (gone()) return;
   line.splice(line.indexOf(customer), 1);
-  await stage.walk(person, [EXIT]);
-  if (gone()) return;
-  removeCustomer(customer);
+  await walkAway(customer);
 }
 
 function warnShortage(result) {
@@ -669,9 +788,15 @@ function giveUp() {
   if (walkOut(state)) toast(`${WALKOUT_STEP} khách chờ lâu bỏ về, mất 1 uy tín.`);
 }
 
+// Đang tạm dừng, ẩn trang hay mở bảng tổng kết thì việc tính tiền đứng lại
+const halted = () => paused || document.hidden || !$('tong-ket').hidden;
+
 async function cashier(basket, id, short) {
-  await wait(2500);
-  if (id !== visit) return false;
+  for (let spent = 0; spent < 2500;) {
+    await wait(100);
+    if (id !== visit) return false;
+    if (!halted()) spent += 100;
+  }
   const total = basketTotal(state, basket);
   const paid = customerPays(total);
   const result = checkout(state, basket, paid, paid - total, short);
@@ -680,11 +805,14 @@ async function cashier(basket, id, short) {
   return true;
 }
 
+const NOTES = [500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
+
 // Trả về true nếu thối tiền xong, false nếu khách hết kiên nhẫn
 function askPayment(basket, id, short) {
   const total = basketTotal(state, basket);
   const paid = customerPays(total);
-  const change = paid - total; // tiền thối tính sẵn
+  const change = paid - total; // số phải thối tính sẵn, người chơi tự chọn tờ tiền
+  let given = 0;
   let seconds = 0;
   return new Promise((done) => {
     const bar = el('i');
@@ -693,31 +821,53 @@ function askPayment(basket, id, short) {
       $('tinh').hidden = true;
       done(result);
     };
+    const picked = el('p', { className: 'da-chon' });
+    const pay = el('button', {
+      className: 'chinh', id: 'thoi', textContent: change ? 'Đưa tiền thối' : 'Thu tiền',
+      onclick: () => {
+        const result = checkout(state, basket, paid, given, short, total);
+        const off = result.extra ? `, thối dư ${money(result.extra)}`
+          : result.missing ? `, khách đòi lại ${money(result.missing)} còn thiếu` : '';
+        toast(`Bán được ${money(result.total)}${off}.`);
+        warnShortage(result);
+        if (result.cheated) toast(`${SHORTCHANGE_STEP} lần thối thiếu, mất 1 uy tín.`);
+        finish(true);
+      },
+    });
+    function showGiven() {
+      const gap = change - given;
+      picked.textContent = `Đã chọn ${money(given)}${gap > 0 ? ` · còn thiếu ${money(gap)}${state.tutorial === null ? ', đưa vậy là bị ghi lỗi' : ''}` : gap < 0 ? ` · dư ${money(-gap)}, tiệm chịu` : ' · đủ rồi'}`;
+      picked.classList.toggle('du', gap < 0 || (gap > 0 && state.tutorial === null));
+      // Lúc hướng dẫn thì phải thối đủ mới đưa được
+      pay.disabled = gap > 0 && state.tutorial !== null;
+    }
     const timer = setInterval(() => {
       if (id !== visit) return finish(false);
-      if (paused || document.hidden || !$('tong-ket').hidden) return;
+      if (halted()) return;
       seconds += 1;
       reveal();
       if (state.tutorial !== null) return;
       bar.style.width = `${Math.max(0, 100 - (seconds / PATIENCE) * 100)}%`;
       if (seconds >= PATIENCE) finish(false);
     }, 1000);
-    $('tinh').replaceChildren(
-      el('div', { className: 'kien-nhan' }, bar),
-      el('p', { textContent: Object.entries(basket)
-        .map(([key, qty]) => `${GOODS[key].name} ${qty} × ${money(sellPrice(state, key))}`).join(' · ') }),
-      el('p', { className: 'tong-bill' }, `Tổng ${money(total)} · Khách đưa ${money(paid)}`),
-      el('p', { className: 'tong-bill' }, `Tiền thối lại: ${money(change)}`),
-      el('button', {
-        className: 'chinh', id: 'thoi', textContent: 'Đưa tiền thối',
-        onclick: () => {
-          const result = checkout(state, basket, paid, change, short);
-          toast(`Bán được ${money(result.total)}.`);
-          warnShortage(result);
-          finish(true);
-        },
-      }),
-    );
+    // Trái là hóa đơn, phải là tiền để thối
+    const sum = (name, value) => el('p', { className: 'tong-bill' }, name, el('span', { textContent: money(value) }));
+    const bill = el('div', { className: 'hoa-don' },
+      ...Object.entries(basket).map(([key, qty]) => el('p', { className: 'mon' },
+        el('span', { textContent: `${GOODS[key].name} x${qty}` }),
+        el('small', { textContent: `giá ${money(sellPrice(state, key))}` }),
+        el('span', { className: 'thanh-tien', textContent: money(sellPrice(state, key) * qty) }))),
+      sum('Tổng hóa đơn', total), sum('Khách đưa', paid), sum('Cần trả lại', change));
+    const drawer = el('div', { className: 'ngan-tien' },
+      ...(change ? [picked,
+        el('div', { className: 'to-tien' }, ...NOTES.map((note) => el('button', {
+          className: 'phu', textContent: note.toLocaleString('vi-VN'), ariaLabel: `Thêm tờ ${money(note)}`,
+          onclick: () => { given += note; showGiven(); },
+        })), el('button', { className: 'phu chon-lai', textContent: 'Chọn lại', onclick: () => { given = 0; showGiven(); } }))]
+        : [el('p', { textContent: 'Khách đưa vừa đủ, không phải thối.' })]),
+      pay);
+    $('tinh').replaceChildren(el('div', { className: 'kien-nhan' }, bar), el('div', { className: 'hai-cot' }, bill, drawer));
+    showGiven();
     let shown = false;
     // Bảng tính tiền chỉ hiện khi chủ tiệm đang đứng ở quầy
     function reveal() {
@@ -739,7 +889,61 @@ function depositRow(d, i) {
       el('small', { textContent: `Còn ${d.left} ngày, rút được từ ngày ${state.day + d.left}` })));
 }
 
+const bankTabs = () => el('div', { className: 'noi hai' }, ...Object.entries({ gui: 'Gửi tiền', vay: 'Vay vốn' })
+  .map(([key, name]) => el('button', {
+    textContent: name, className: key === bankTab ? 'chon' : '', onclick: () => { bankTab = key; showBank(); },
+  })));
+
+function loanRow(loan, i) {
+  return el('div', { className: 'dong-hang' },
+    el('div', { className: 'ten' }, `Khoản ${i + 1}: vay ${money(loan.amount)}`,
+      el('small', { textContent: `Còn nợ ${money(loan.principal + loan.interest)}, trong đó lãi ${money(loan.interest)}` }),
+      el('small', { textContent: state.day > loan.due ? 'Đã quá hạn' : `Hạn trả: hết ngày ${loan.due}` })));
+}
+
+function showLoan() {
+  const close = () => { $('tong-ket').hidden = true; };
+  const count = state.loans.length;
+  const line = (name, value) => el('p', { className: 'hang-so' }, name, el('strong', { textContent: value }));
+  const error = el('p', { className: 'bao-loi' });
+  const input = el('input', { inputMode: 'numeric', placeholder: 'Số tiền', ariaLabel: 'Số tiền' });
+  // Ô trống thì vay hết hạn mức, hoặc trả nhiều nhất có thể
+  const act = (action, all, done) => {
+    const amount = input.value.trim() ? Number(input.value.replace(/\D/g, '')) : all();
+    const result = action(state, amount);
+    error.textContent = result.ok ? '' : result.error;
+    if (!result.ok) return;
+    toast(`${done} ${money(amount)}.`);
+    renderBar();
+    save();
+    showLoan();
+  };
+  $('tong-ket').replaceChildren(el('div', { className: 'the trang' },
+    el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
+    el('h2', { textContent: 'Ngân hàng' }),
+    bankTabs(),
+    line('Tiền mặt', money(state.money)),
+    line('Còn nợ', money(loanOwed(state))),
+    line('Được vay thêm', money(loanRoom(state))),
+    el('div', {},
+      el('div', { className: 'dong-hang' },
+        el('div', { className: 'ten' }, `Khoản đang vay (${count})`),
+        el('button', {
+          className: 'xep rong', textContent: loansOpen ? 'Thu gọn' : 'Xem thêm', hidden: !count,
+          onclick: () => { loansOpen = !loansOpen; showLoan(); },
+        })),
+      ...(loansOpen ? state.loans.map(loanRow) : [])),
+    el('p', { className: 'ghi', textContent: `Lãi ${LOAN_RATE * 100}% gốc mỗi ngày, mỗi khoản phải trả đủ trong ${LOAN_DAYS} ngày (tính cả ngày vay). Hết hạn ngân hàng tự thu; thiếu thì lãi tăng lên ${LOAN_LATE_RATE * 100}% và mỗi ngày mất ${LOAN_PENALTY} uy tín. Trả nợ thì trừ khoản cũ trước. Bỏ trống ô số tiền để vay tối đa hoặc trả hết.` }),
+    input,
+    error,
+    el('div', { className: 'hai-nut deu' },
+      el('button', { className: 'chinh', textContent: 'Vay', onclick: () => act(borrow, () => loanRoom(state), 'Đã vay') }),
+      el('button', { className: 'phu', textContent: 'Trả nợ', onclick: () => act(repay, () => Math.min(state.money, loanOwed(state)), 'Đã trả') }))));
+  $('tong-ket').hidden = false;
+}
+
 function showBank() {
+  if (bankTab === 'vay') return showLoan();
   const close = () => { $('tong-ket').hidden = true; };
   const cash = el('strong');
   const saved = el('strong');
@@ -778,6 +982,7 @@ function showBank() {
   $('tong-ket').replaceChildren(el('div', { className: 'the trang' },
     el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
     el('h2', { textContent: 'Ngân hàng' }),
+    bankTabs(),
     el('p', { className: 'hang-so' }, 'Tiền mặt', cash),
     el('p', { className: 'hang-so' }, `Đang gửi (chưa đủ ${BANK_LOCK_DAYS} ngày)`, locked),
     el('p', { className: 'hang-so' }, 'Rút được', saved),
@@ -805,18 +1010,93 @@ function showGoals() {
     el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
     el('h2', { textContent: 'Mục tiêu ngày' }),
     goalList(),
-    el('p', { className: 'ghi', textContent: `Mỗi mục đạt được thưởng ${money(GOAL_REWARD)} và ${GOAL_REPUTATION} uy tín khi sang ngày mới.` })));
+    el('p', { className: 'ghi', textContent: 'Tiền thưởng và uy tín được cộng khi sang ngày mới.' })));
+  $('tong-ket').hidden = false;
+}
+
+// ---- Bán sỉ ----
+function showWholesale() {
+  const close = () => { $('tong-ket').hidden = true; renderBar(); };
+  const rows = state.wholesale.map((order) => {
+    const short = shortOf(state, order, heldGoods());
+    const lacking = new Set(short.map(([good]) => good));
+    const ship = state.staff.giaoHang ? SHIP_FEE : 0;
+    const sum = (name, value) => el('p', { className: 'tong-bill' }, name, el('span', { textContent: money(value) }));
+    return el('div', { className: 'don-dat' },
+      el('p', { className: 'ghi', textContent: state.day < order.due ? 'Hạn tới hết ngày mai' : 'Hạn hết hôm nay' }),
+      ...Object.entries(order.items).map(([good, qty]) => el('p', { className: 'mon' },
+        `${GOODS[good].name} x${qty}`,
+        el('small', { className: lacking.has(good) ? 'thieu' : '', textContent: `giá ${money(Math.round(wholesaleUnit(state, good)))} · tiệm có ${stockOf(state, good)}` }),
+        el('span', { className: 'thanh-tien', textContent: money(wholesaleLine(state, good, qty)) }))),
+      ...(ship ? [el('p', { className: 'mon' }, 'Tiền ship', el('span', { className: 'thanh-tien', textContent: money(ship) }))] : []),
+      sum('Tổng đơn', wholesalePay(state, order) + ship),
+      !order.accepted
+        ? el('button', { className: 'chinh', textContent: 'Nhận đơn', onclick: () => { order.accepted = true; save(); showWholesale(); } })
+        : el('button', {
+        className: 'chinh', textContent: stage.courierBusy() ? 'Nhân viên đang đi giao' : 'Giao đơn hàng',
+        disabled: short.length > 0 || stage.courierBusy(),
+        onclick: () => {
+          const result = deliverWholesale(state, order, heldGoods());
+          if (!result.ok) { toast('Khách đang cầm một phần hàng ra quầy, tính tiền xong rồi giao.'); showWholesale(); return; }
+          sound.sale();
+          if (result.ship) stage.sendCourier();
+          toast(result.ship
+            ? `Nhân viên đang chở hàng cho ${PARTNER}, thu ${money(result.pay)} (gồm ${money(result.ship)} tiền ship).`
+            : `${PARTNER} đã tới lấy hàng, thu ${money(result.pay)}.`);
+          save();
+          close();
+        },
+      }));
+  });
+  // Đã ngừng bỏ sỉ vẫn còn đơn đã nhận: phải hiện để giao
+  const notes = [
+    el('p', { className: 'ghi', textContent: `Đã nhận mà không giao đúng hạn thì mất ${WHOLESALE_PENALTY} uy tín.` }),
+    el('p', { className: 'ghi', textContent: state.staff.giaoHang
+      ? 'Nhân viên giao nhận chở hàng đi.'
+      : `Chưa thuê nhân viên giao nhận nên ${PARTNER} tự tới lấy, không có tiền ship.` }),
+  ];
+  const body = [...rows];
+  if (state.partner) {
+    if (!rows.length) {
+      body.push(el('p', { className: 'ghi', textContent: state.reputation < WHOLESALE_NEED
+        ? `Uy tín dưới ★ ${WHOLESALE_NEED} nên ${PARTNER} tạm ngừng đặt.` : 'Hết đơn, sáng mai họ đặt tiếp.' }));
+    }
+    body.push(...notes, el('button', {
+      textContent: 'Ngừng bỏ sỉ',
+      onclick: () => {
+        const left = endPartner(state);
+        if (left) toast(`Đơn đã nhận vẫn phải giao đúng hạn, không thì mất uy tín.`);
+        save();
+        close();
+      },
+    }));
+  } else {
+    if (rows.length) body.push(...notes);
+    if (canSign(state)) {
+      body.push(
+        el('p', { textContent: `${PARTNER} muốn lấy hàng của tiệm bạn về bán. Mỗi ngày họ đặt vài món khác nhau, bạn nhận rồi giao ngay được, hạn tới hết ngày mai. Uy tín đạt ★ ${DOUBLE_NEED} thì mỗi ngày họ đặt 2 đơn.` }),
+        el('p', { className: 'ghi', textContent: `Bán sỉ lời mỗi món ít hơn bán lẻ, bù lại đi số lượng lớn. Giao đúng hẹn được thêm uy tín, lỡ hẹn mất ${WHOLESALE_PENALTY} uy tín.` }),
+        el('button', { className: 'chinh', textContent: 'Nhận làm đầu mối', onclick: () => { signPartner(state); save(); renderBar(); showWholesale(); } }),
+      );
+    }
+  }
+  $('tong-ket').replaceChildren(el('div', { className: 'the' },
+    el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
+    el('h2', { textContent: 'Bán sỉ' }),
+    ...body));
   $('tong-ket').hidden = false;
 }
 
 // ---- Một ngày ----
 // resume: đóng cửa sớm mà tắt bảng thì mở cửa lại
 function showSummary(resume = false) {
-  const { revenue, spent, served, lost } = state.stats;
+  const { revenue, spent, upgrades, served, lost } = state.stats;
   const rows = [
     ['Tiền bán hàng', money(revenue)], ['Tiền nhập hàng', money(spent)],
+    ...(upgrades ? [['Tiền nâng cấp', money(upgrades)]] : []),
     ['Lương nhân viên', money(wagesDue(state))], [state.debt ? 'Tiền thuê mặt bằng (gồm nợ cũ)' : 'Tiền thuê mặt bằng', money(rentDue(state))], ['Khách mua', served], ['Khách bỏ về', lost], ['Uy tín', `★ ${state.reputation}`],
     ...(state.deposits.length || state.bank ? [['Lãi ngân hàng hôm nay', money(interestDue(state))]] : []),
+    ...(state.loans.length ? [[`Nợ ngân hàng (hạn gần nhất ngày ${state.loans[0].due})`, money(loanOwed(state))]] : []),
   ];
   const close = () => {
     $('tong-ket').hidden = true;
@@ -824,9 +1104,10 @@ function showSummary(resume = false) {
     due = 1;
     renderBar();
   };
-  const count = goalsDone(state.stats);
+  const reward = goalRewards(state.stats);
+  const count = reward.count;
   const goalNote = el('p', { className: 'ghi', textContent: count
-    ? `Đạt ${count}/${GOALS.length} mục tiêu, thưởng ${money(count * GOAL_REWARD)} và ${count * GOAL_REPUTATION} uy tín`
+    ? `Đạt ${count}/${GOALS.length} mục tiêu, thưởng ${money(reward.money)}${reward.reputation ? ` và ${reward.reputation} uy tín` : ''}`
     : 'Chưa đạt mục tiêu nào' });
   $('tong-ket').replaceChildren(el('div', { className: 'the' },
     el('button', { className: 'dong-the', textContent: '✕', ariaLabel: 'Đóng', onclick: close }),
@@ -834,6 +1115,10 @@ function showSummary(resume = false) {
     ...rows.map(([name, value]) => el('p', { className: 'hang-so' }, name, el('strong', { textContent: value }))),
     goalList(),
     goalNote,
+    ...(state.loans.some((loan) => state.day >= loan.due)
+      ? [el('p', { className: 'ghi canh-bao', textContent: 'Có khoản vay tới hạn: sang ngày mới ngân hàng sẽ tự thu cả gốc lẫn lãi.' })] : []),
+    ...(state.wholesale.some((order) => order.accepted && order.due <= state.day)
+      ? [el('p', { className: 'ghi canh-bao', textContent: `Còn đơn sỉ của ${PARTNER} đến hạn hôm nay chưa giao. Đóng bảng này để giao.` })] : []),
     el('p', { className: 'ghi', textContent: `Ngày mai: ${eventFor(state.day + 1).name}. ${eventFor(state.day + 1).note}` }),
     el('button', { className: 'chinh', id: 'sang-ngay', textContent: 'Sang ngày mới', onclick: startNextDay })));
   $('tong-ket').hidden = false;
@@ -843,7 +1128,7 @@ function showSummary(resume = false) {
 function closeShop() {
   const resume = open && state.time < DAY_SECONDS;
   open = false;
-  leaveScene();
+  leaveScene(true);
   $('bang').hidden = true;
   renderBar();
   save();
@@ -852,8 +1137,18 @@ function closeShop() {
 
 function startNextDay() {
   $('tong-ket').hidden = true;
-  const { arrived, quit, rent, goals, matured } = nextDay(state);
-  if (goals) toast(`Đạt ${goals} mục tiêu, thưởng ${money(goals * GOAL_REWARD)}.`);
+  const { arrived, quit, rent, goals, bonus, matured, loan } = nextDay(state);
+  if (loan) {
+    toast(loan.left ? `Trả nợ thiếu ${money(loan.left)}, mất ${LOAN_PENALTY} uy tín.` : `Ngân hàng đã thu ${money(loan.paid)} tiền nợ tới hạn.`);
+  }
+  if (goals) toast(`Đạt ${goals} mục tiêu, thưởng ${money(bonus)}.`);
+  const late = expireWholesale(state);
+  if (late) toast(`${PARTNER} không nhận được hàng, mất ${WHOLESALE_PENALTY * late} uy tín.`);
+  if (orderWholesale(state)) toast(`${PARTNER} hỏi đặt hàng, bấm "Bán sỉ" để nhận.`);
+  if (canSign(state) && !state.announced.includes('banSi')) {
+    state.announced.push('banSi');
+    toast(`Uy tín đã đủ: bấm "Bán sỉ" để làm đầu mối cho ${PARTNER}.`);
+  }
   toast(`${eventFor(state.day).name}: ${eventFor(state.day).note}`);
   for (const key of quit) toast(`Không đủ tiền trả lương, ${STAFF[key].name.toLowerCase()} đã nghỉ.`);
   stage.setStaff(state.staff);
@@ -905,6 +1200,11 @@ for (const button of document.querySelectorAll('[data-open]')) button.onclick = 
 $('dong').onclick = () => { $('bang').hidden = true; };
 $('menu').onclick = showMenu;
 $('muc-tieu').onclick = showGoals;
+$('ban-si').onclick = showWholesale;
+// Thanh trên cao thấp tùy màn hình: bảng và thông báo trên điện thoại phải nằm dưới nó
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--duoi-thanh', `${Math.ceil($('thanh').getBoundingClientRect().bottom) + 6}px`);
+}).observe($('thanh'));
 $('ngan-hang').onclick = showBank;
 
 $('tam-dung').onclick = () => {
@@ -936,7 +1236,7 @@ setInterval(() => {
   if (!started || paused || document.hidden || !$('tong-ket').hidden) return;
   for (const line of lines) for (const customer of line.slice(1)) customer.waited += 1;
   if (state.time >= DAY_SECONDS) {
-    if (open && !customers.size) closeShop();
+    if (open && [...customers].every((c) => c.leaving)) closeShop();
     return;
   }
   // Lúc hướng dẫn thì giữ ngày không trôi hết
@@ -948,7 +1248,7 @@ setInterval(() => {
   }
   if (open) {
     // Tiệm đông quá thì khách chờ ngoài, không dồn quá 3 người
-    due = Math.min(3, due + customersPerMinute(state.reputation) / 60);
+    due = Math.min(3, due + (customersPerMinute(state.reputation) * eventFor(state.day).crowd) / 60);
     if (due >= 1 - 1e-9) welcome();
   }
   autoStock();

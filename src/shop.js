@@ -10,30 +10,34 @@ export function setPrice(state, key, price) {
 }
 
 const pick = (list, rng) => list.splice(Math.floor(rng() * list.length), 1)[0];
-const between = (min, max, rng) => min + Math.floor(rng() * (max - min + 1));
 
-// Khách muốn 1-3 món. tolerance: chịu mua tới mức giá bằng bao nhiêu lần giá gốc.
+// Đa số khách mua ít để người chơi không phải nhập hàng suốt
+const howManyKinds = (rng) => { const r = rng(); return r < 0.6 ? 1 : r < 0.9 ? 2 : 3; };
+const howMany = (rng) => (rng() < 0.7 ? 1 : 2);
+
+// Khách muốn 1-3 món, mỗi món 1-2 cái. tolerance: chịu mua tới mức giá bằng bao nhiêu lần giá gốc.
 // Lúc hướng dẫn (onlyStocked) khách chỉ hỏi món đang có và không chê đắt.
 export function makeCustomer(state, rng = Math.random, onlyStocked = false) {
   const pool = Object.keys(GOODS).filter((k) => isSelling(state, k) && (!onlyStocked || onShelf(state, k)));
   const wants = {};
-  let count = between(1, 3, rng);
+  let count = howManyKinds(rng);
   // Món đang hot theo sự kiện được hỏi thêm
   const hot = eventFor(state.day).hot.filter((k) => pool.includes(k));
   if (!onlyStocked && hot.length && rng() < 0.6) {
     const key = pick(hot, rng);
     pool.splice(pool.indexOf(key), 1);
-    wants[key] = between(1, 3, rng);
+    wants[key] = howMany(rng);
     count -= 1;
   }
-  for (let i = count; i > 0 && pool.length; i--) wants[pick(pool, rng)] = between(1, 3, rng);
+  for (let i = count; i > 0 && pool.length; i--) wants[pick(pool, rng)] = howMany(rng);
   return { wants, tolerance: onlyStocked ? 9 : 1.6 + rng() * 0.4 };
 }
 
-export function shopFor(state, customer) {
+// held: số món khách khác đã cầm mà chưa trả tiền, không bán lại lần nữa
+export function shopFor(state, customer, held = {}) {
   const basket = {}, missing = [], expensive = [];
   for (const [key, qty] of Object.entries(customer.wants)) {
-    const have = onShelf(state, key);
+    const have = Math.max(0, onShelf(state, key) - (held[key] ?? 0));
     if (!have) missing.push(key);
     else if (sellPrice(state, key) > GOODS[key].price * customer.tolerance) expensive.push(key);
     else basket[key] = Math.min(qty, have);
@@ -56,11 +60,12 @@ export function addReputation(state, delta) {
   state.best = Math.max(state.best, state.reputation);
 }
 
-// Uy tín lên xuống từ từ: đủ TRUST_STEP lượt khách hài lòng mới được 1 uy tín, phật lòng cũng vậy
-export const TRUST_STEP = 3;
+// Uy tín lên chậm, xuống nhanh: TRUST_GAIN lượt hài lòng mới được 1, TRUST_LOSS lượt phật lòng là mất 1
+export const TRUST_GAIN = 15;
+export const TRUST_LOSS = 3;
 export function addTrust(state, delta) {
   state.trust += delta;
-  if (Math.abs(state.trust) < TRUST_STEP) return;
+  if (state.trust < TRUST_GAIN && state.trust > -TRUST_LOSS) return;
   addReputation(state, Math.sign(state.trust));
   state.trust = 0;
 }
@@ -95,19 +100,31 @@ export function walkOut(state) {
   return true;
 }
 
-// Thối thiếu thì không chốt được. Thối dư thì tiệm chịu phần dư.
-export function checkout(state, basket, paid, change, short = false) {
-  const total = basketTotal(state, basket);
+// Cứ SHORTCHANGE_STEP lần thối thiếu thì mất 1 uy tín
+export const SHORTCHANGE_STEP = 3;
+function addShortchange(state) {
+  state.shortchanged = (state.shortchanged ?? 0) + 1;
+  if (state.shortchanged < SHORTCHANGE_STEP) return false;
+  state.shortchanged = 0;
+  addReputation(state, -1);
+  return true;
+}
+
+// Thối thiếu thì khách đếm lại và lấy đủ, tiệm không được lợi mà còn bị ghi lỗi. Thối dư thì tiệm chịu phần dư.
+// total: số tiền đã báo cho khách, đổi giá sau đó không ảnh hưởng hóa đơn này
+export function checkout(state, basket, paid, change, short = false, total = basketTotal(state, basket)) {
   const due = paid - total;
-  if (change < due) return { ok: false, short: due - change };
   for (const [key, qty] of Object.entries(basket)) takeStock(state, key, qty);
-  const extra = change - due;
+  const extra = Math.max(0, change - due);
+  const missing = Math.max(0, due - change);
   state.money += total - extra;
   state.stats.revenue += total - extra;
   state.stats.served += 1;
   // Mua thiếu thì khách không tính là hài lòng
   let penalized = false;
   if (short) penalized = addShortage(state);
-  else addTrust(state, 1);
-  return { ok: true, total, extra, penalized };
+  // Bị thối thiếu thì khách không tính là hài lòng
+  else if (!missing) addTrust(state, 1);
+  const cheated = missing > 0 && addShortchange(state);
+  return { ok: true, total, extra, missing, penalized, cheated };
 }

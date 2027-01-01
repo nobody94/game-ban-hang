@@ -4,6 +4,9 @@ import { mat, add, box, cyl, ball } from './kit.js';
 import { buildPerson, PEOPLE } from './people.js';
 import { THEMES } from './themes.js';
 import { findPath } from './path.js';
+import { buildStreet, setStreetNight } from './street.js';
+import { lightAt } from './daylight.js';
+import { buildDecor } from './festive.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -17,7 +20,8 @@ const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
 camera.position.set(20, 17, 20);
 camera.lookAt(0, 1.2, 0);
 
-scene.add(new THREE.HemisphereLight(0xfff1da, 0x5a4634, 0.62));
+const skylight = new THREE.HemisphereLight(0xfff1da, 0x5a4634, 0.62);
+scene.add(skylight);
 const sun = new THREE.DirectionalLight(0xffe2b0, 0.75);
 sun.position.set(7, 13, 9);
 sun.castShadow = true;
@@ -29,6 +33,39 @@ scene.add(sun);
 const lamp = new THREE.PointLight(0xffc877, 0.35, 12);
 lamp.position.set(0, 4, -1);
 scene.add(lamp);
+
+// Đèn trong tiệm: trời tối thì bật, mỗi gian mở rộng thêm một bóng
+const ceilingLights = [[-3, -2], [2.5, -2], [-3, 2.5], [2.5, 2.5], [7.5, 0.5], [10.5, 0.5]].map(([x, z]) => {
+  const light = new THREE.PointLight(0xffe2ae, 0, 9, 1);
+  light.position.set(x, 3.2, z);
+  scene.add(light);
+  return light;
+});
+
+// Giờ trong game (0 là mở cửa, 1 là hết ngày). Ánh sáng đuổi theo từ từ nên không bị giật từng giây.
+let clockNow = 0, clockShown = 0;
+export const setDaylight = (t) => { clockNow = t; };
+function applyDaylight(dt) {
+  // Nhảy giờ xa (tải bản lưu, sang ngày mới) thì đổi ngay
+  const gap = clockNow - clockShown;
+  clockShown += Math.abs(gap) > 0.05 ? gap : gap * Math.min(1, dt * 2);
+  const light = lightAt(clockShown);
+  skylight.color.setHex(light.sky);
+  skylight.groundColor.setHex(light.ground);
+  skylight.intensity = light.hemi;
+  sun.color.setHex(light.sun);
+  sun.intensity = light.power;
+  // Nắng đi từ bên này sang bên kia, bóng đổ xoay theo
+  sun.position.set(-4 + 15 * clockShown, 13 - 5 * Math.abs(clockShown - 0.4), 9);
+  lamp.intensity = light.lamp;
+  // Bốn bóng đầu là gian chính, hai bóng sau chỉ sáng khi đã mở rộng tới đó
+  ceilingLights.forEach((bulb, i) => { bulb.intensity = i < 4 + level ? light.night * INDOOR_POWER : 0; });
+  tubeGlow.emissiveIntensity = light.night;
+  setStreetNight(light.night);
+}
+
+const INDOOR_POWER = 1.3;
+const tubeGlow = mat('#f7f3e4', { emissive: 0xfff0c0, emissiveIntensity: 0 });
 
 const glass = { transparent: true, opacity: 0.18, roughness: 0.1 };
 
@@ -214,22 +251,28 @@ box(scene, 12, 0.22, 0.05, '#9a7448', 0, 0.11, -4.98);
 box(scene, 0.05, 0.22, 10, '#9a7448', -5.98, 0.11, 0);
 
 // Cửa sổ và bảng hiệu
-const win = group(-0.4, 2.35, -4.98);
+const win = group(-3.7, 2.35, -4.98); // phía trên tủ thịt, cá
 box(win, 2.0, 1.7, 0.08, '#8b6236', 0, 0, 0);
 box(win, 1.8, 1.5, 0.02, '#6f9a86', 0, 0, 0.045);
 box(win, 0.08, 1.5, 0.04, '#8b6236', 0, 0, 0.06);
 box(win, 1.8, 0.08, 0.04, '#8b6236', 0, 0.1, 0.06);
-let sign, shopName;
+let sign, sideSign, shopName;
 let signColor = THEMES.la.sign;
 export function setShopName(name) {
-  if (sign) {
-    scene.remove(sign);
-    sign.material.map.dispose();
+  for (const old of [sign, sideSign]) {
+    if (!old) continue;
+    scene.remove(old);
+    old.material.map.dispose();
   }
   shopName = name;
-  sign = textPanel(name.toUpperCase(), 3.6, 0.6, signColor, '#ffe6a3');
-  sign.position.set(-0.4, 3.75, -4.97);
+  sign = textPanel(name.toUpperCase(), 2.8, 0.55, signColor, '#ffe6a3');
+  sign.position.set(-0.98, 2.35, -4.97); // giữa cửa sổ và chỗ tủ mát che tường; thấp hơn dây cờ ngày lễ
   scene.add(sign);
+  // Biển thứ hai trên tường trái, phía trên kệ rau củ; cùng độ cao biển kia, vừa dưới băng rôn Tết
+  sideSign = textPanel(name.toUpperCase(), 2.8, 0.55, signColor, '#ffe6a3');
+  sideSign.position.set(-5.97, 2.35, 2.55); // giữa mép tường trước và kệ mì
+  sideSign.rotation.y = Math.PI / 2;
+  scene.add(sideSign);
 }
 setShopName('Siêu thị mini');
 
@@ -294,6 +337,7 @@ box(annex, 3, 0.3, 10, '#c4945a', 7.5, -0.15, 0);
 for (let i = 1; i < 16; i++) box(annex, 3, 0.004, 0.025, '#a97a45', 7.5, 0.002, -5 + i * 0.625);
 box(annex, 3, 4.6, 0.3, '#ecd9ae', 7.5, 2.0, -5.15);
 box(annex, 3, 0.22, 0.05, '#9a7448', 7.5, 0.11, -4.98);
+box(annex, 1.2, 0.14, 0.1, '#f7f3e4', 7.5, 3.8, -4.94).material = tubeGlow;
 
 // ---- Kệ mới mua thêm ----
 // Kệ mới nằm ngang, xếp thành một hàng dọc mép phải, bắt đầu từ góc tường phía sau.
@@ -333,6 +377,28 @@ const applyTint = (root) => root.traverse((node) => {
   if (role) node.material = tinted[role];
 });
 applyTint(scene);
+// Dựng sau khi đổi tông để nhà cửa, xe cộ không bị đổi màu theo tiệm
+const animateStreet = buildStreet(scene);
+// Ngày lễ treo đèn lồng, Tết thêm cây mai. Dựng sau applyTint nên giữ màu riêng.
+// Đèn tuýp trên hai bức tường
+for (const x of [-4.2, 3.9]) box(scene, 1.2, 0.14, 0.1, '#f7f3e4', x, 3.8, -4.94).material = tubeGlow;
+for (const z of [-2.2, 2.6]) box(scene, 0.1, 0.14, 1.2, '#f7f3e4', -5.94, 3.6, z).material = tubeGlow;
+
+// Trang trí ngày lễ, dựng lại khi đổi dịp hoặc khi tiệm rộng ra (xem festive.js)
+let decor = null, festive, decorKey = '';
+function buildFestive() {
+  const key = festive ? `${festive}${level}` : '';
+  if (key === decorKey) return;
+  decorKey = key;
+  if (decor) scene.remove(decor);
+  decor = festive ? buildDecor(festive, level) : null;
+  if (decor) scene.add(decor);
+}
+export function setFestive(kind) {
+  festive = kind;
+  buildFestive();
+}
+
 export function setTheme(key) {
   const theme = THEMES[key] ?? THEMES.la;
   for (const [role, material] of Object.entries(tinted)) material.color.set(theme[role]).convertSRGBToLinear();
@@ -356,9 +422,11 @@ const PATHS = {
 const AISLE = [0.6, -0.2];
 const BOXES = [4.9, -0.6];
 
+// Sàn tiệm cao 0, vỉa hè bên ngoài thấp hơn: người giao hàng đứng ngoài đó
+const SIDEWALK_Y = -0.29;
 function createWorker(key, home, facing) {
   const person = buildPerson(PEOPLE[key]);
-  person.position.set(home[0], 0, home[1]);
+  person.position.set(home[0], key === 'giaoHang' ? SIDEWALK_Y : 0, home[1]);
   person.rotation.y = facing;
   const load = new THREE.Group();
   box(load, 0.56, 0.34, 0.34, '#b7874f', 0, 0.86, 0.43);
@@ -395,6 +463,7 @@ function createWorker(key, home, facing) {
     },
     person,
     dismiss() { remove(person); },
+    carry(on) { load.visible = on; },
   };
 }
 
@@ -405,7 +474,7 @@ export function setOwner(key) {
 }
 
 // Chỗ đứng của từng nhân viên
-const POSTS = { thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[0.3, -4.1], 0.3] };
+const POSTS = { thuNgan: [[1.35, 0.3], 0.4], thuNgan2: [[6.2, 1.45], 0.2], xepKe: [[4.2, -1.8], 0.3], giaoHang: [[-6.4, 5.2], 0.3] };
 const hired = {};
 export function setStaff(staff) {
   for (const [key, [spot, facing]] of Object.entries(POSTS)) {
@@ -416,6 +485,57 @@ export function setStaff(staff) {
       delete hired[key];
     }
   }
+  placeStocker();
+}
+// Xếp kệ xong việc thì đứng cạnh kệ bim bim cho gọn, chưa mua kệ đó thì đứng chỗ cũ
+function placeStocker() {
+  const shelf = extras.find((e) => e.area === 'ngot');
+  const spot = shelf ? [shelf.g.position.x - 1.75, shelf.g.position.z + 0.2] : POSTS.xepKe[0];
+  hired.xepKe?.move(spot, POSTS.xepKe[1]);
+}
+
+// Nhân viên giao nhận chạy dọc vỉa hè đi lấy hàng, đơn tới thì cũng vừa về tới nơi.
+// left: số giây nữa đơn gần nhất tới, 0 là không chờ đơn nào.
+const RUN_END = 19; // chạy xa tới đây là khuất khỏi khung hình
+let orderLeft = 0, shownLeft = 0, ran = 0, runSpeed = 5;
+export function setDelivery(left) {
+  orderLeft = left;
+  if (!left || left > shownLeft || shownLeft - left > 1.2) shownLeft = left;
+}
+// Chở hàng đi giao: chạy hết đường rồi quay về, không tính vào đơn đang chờ hàng về
+const TRIP = 8, TRIP_SPEED = 5;
+let trip = 0;
+export const courierBusy = () => trip > 0;
+export function sendCourier() { trip = TRIP; }
+function runTrip(dt) {
+  trip = Math.max(0, trip - dt);
+  const [[x, z], facing] = POSTS.giaoHang;
+  const away = Math.min(Math.min(TRIP - trip, trip) * TRIP_SPEED, RUN_END);
+  const going = trip > TRIP / 2;
+  const { person } = hired.giaoHang;
+  hired.giaoHang.carry(going);
+  person.position.set(x - away, SIDEWALK_Y + (trip ? Math.abs(Math.sin(performance.now() / 90)) * 0.09 : 0), z);
+  person.rotation.y = !trip ? facing : going ? -Math.PI / 2 : Math.PI / 2;
+  if (!trip) ran = 0;
+}
+function runCourier(dt) {
+  const courier = hired.giaoHang?.person;
+  if (!courier) return;
+  if (trip) return runTrip(dt);
+  // Đồng hồ game nhích từng giây: đếm mượt ở giữa, đồng hồ đứng thì người cũng đứng
+  const before = shownLeft;
+  shownLeft = Math.max(orderLeft - 1, 0, shownLeft - dt);
+  const passed = before - shownLeft;
+  if (!orderLeft) ran = 0;
+  else {
+    if (!ran) runSpeed = Math.max(5, (RUN_END * 2) / orderLeft);
+    ran = Math.min(ran + runSpeed * passed, shownLeft * runSpeed, RUN_END);
+  }
+  const [[x, z], facing] = POSTS.giaoHang;
+  const moving = ran > 0 && ran < RUN_END && passed > 0;
+  courier.position.set(x - ran, SIDEWALK_Y + (moving ? Math.abs(Math.sin(performance.now() / 90)) * 0.09 : 0), z);
+  if (!ran) courier.rotation.y = facing;
+  else courier.rotation.y = shownLeft * runSpeed <= ran ? Math.PI / 2 : -Math.PI / 2;
 }
 export const worker = (key) => hired[key];
 
@@ -487,9 +607,15 @@ export const onBoxesClick = (handler) => {
 };
 
 const walkers = new Set();
-export function spawn(key) {
+// Tạm dừng thì người trong tiệm và ngoài đường đứng yên tại chỗ
+let frozen = false;
+export const setFrozen = (value) => { frozen = value; };
+// Khách đi bộ trên vỉa hè: tới từ một đầu đường, về cũng đi hết đường. side: -1 đầu trái, 1 đầu phải.
+const STREET_Z = 5.95, STREET_END = 16; // xa chừng này là đã khuất khỏi khung hình
+const groundY = (z) => (z > 5 ? SIDEWALK_Y : 0);
+export function spawn(key, side) {
   const person = buildPerson(PEOPLE[key]);
-  person.position.set(0.2, 0, 5.2);
+  person.position.set(side * STREET_END, SIDEWALK_Y, STREET_Z);
   scene.add(person);
   return person;
 }
@@ -513,6 +639,13 @@ export function obstacles() {
 export function walk(person, points) {
   const floor = { x0: -5.75, x1: 5.75 + level * 3, z0: -4.9, z1: 5.4 };
   const route = findPath([person.position.x, person.position.z], points.at(-1), obstacles(), floor);
+  return follow(person, route);
+}
+// Đi dọc vỉa hè tới trước cửa rồi bước vào
+export const enter = (person, door) => follow(person, [[door[0], STREET_Z], door]);
+// Từ cửa bước ra vỉa hè rồi đi tới hết đường
+export const depart = (person, side) => follow(person, [[person.position.x, STREET_Z], [side * STREET_END, STREET_Z]]);
+function follow(person, route) {
   // Lệnh đi mới thay lệnh cũ. Để hai lệnh cùng chạy thì người bị kéo hai phía, đứng yên mãi.
   for (const w of walkers) if (w.person === person) { walkers.delete(w); w.done(); }
   return new Promise((done) => walkers.add({ person, points: route, done }));
@@ -534,15 +667,16 @@ function step(dt) {
     const { person, points } = w;
     const [x, z] = points[0];
     const dx = x - person.position.x, dz = z - person.position.z;
-    const distance = Math.hypot(dx, dz), move = 2.6 * dt;
+    const distance = Math.hypot(dx, dz);
+    const move = 2.6 * dt;
     if (distance <= move) {
-      person.position.set(x, 0, z);
+      person.position.set(x, groundY(z), z);
       points.shift();
       if (!points.length) { walkers.delete(w); w.done(); }
     } else {
       person.position.x += (dx / distance) * move;
       person.position.z += (dz / distance) * move;
-      person.position.y = Math.abs(Math.sin(performance.now() / 110)) * 0.07;
+      person.position.y = groundY(person.position.z) + Math.abs(Math.sin(performance.now() / 110)) * 0.07;
       person.rotation.y = Math.atan2(dx, dz);
     }
   }
@@ -574,19 +708,19 @@ export function portraits(keys) {
 const labelBox = document.getElementById('nhan');
 const labels = [
   ['Thịt, cá', -3.7, 1.7, -4.35, 'dong'],
-  ['Trứng, sữa', 2.55, 3.2, -4.45, 'mat'],
-  ['Nước ngọt', 4.45, 3.2, -4.45, 'mat'],
+  ['Trứng, sữa', 2.55, 3.2, -4.45, 'mat', ['trung', 'sua']],
+  ['Nước ngọt', 4.45, 3.2, -4.45, 'mat', ['nuocNgot']],
   ['Mì, bánh mì', -5.5, 2.3, -1.6, 'ke'],
   ['Rau củ', -3.9, 1.4, 3.7, 'rau'],
   ['Quầy thu ngân', 2.7, 0.9, 1.2],
   ['Quầy thu ngân 2', 4.5, 0.9, 3.5],
   ['Hàng mới về', 5.0, 1.4, 0.3],
-].map(([text, x, y, z, area]) => {
+].map(([text, x, y, z, area, goods]) => {
   const el = document.createElement('span');
   el.textContent = text;
   if (area) el.onclick = () => onShelf(area);
   labelBox.append(el);
-  return { el, text, area, pos: new THREE.Vector3(x, y, z) };
+  return { el, text, area, goods, pos: new THREE.Vector3(x, y, z) };
 });
 // Bảng tên đi theo đầu chủ tiệm
 const nameTag = document.createElement('span');
@@ -627,6 +761,7 @@ export function setExtraShelves(list) {
     labelBox.append(el);
     return { g, items, el, text: name, area, pos: new THREE.Vector3(x, 2.3, z) };
   });
+  placeStocker();
 }
 
 // Tiệm mở rộng thì khung nhìn lệch sang phải cho vừa phần mới
@@ -640,10 +775,15 @@ export function setExpanded(value) {
   if (value === level) return;
   level = value;
   expanded = value > 0;
+  // Tiệm rộng hết cỡ thì hàng mới về chuyển sang bên phải quầy thu ngân 2 cho thoáng
+  const [px, pz] = value > 1 ? [9.3, 1.6] : [5.0, 0.3];
+  stock.position.set(px, 0, pz);
+  labels.find((l) => l.text === 'Hàng mới về').pos.set(px, 1.4, pz);
   const shift = value * 0.75;
   camera.position.set(20 + shift, 17, 20 - shift);
   camera.lookAt(shift, 1.2, -shift);
   resize();
+  buildFestive();
 }
 scene.remove(annex);
 
@@ -658,6 +798,10 @@ for (const [x, z] of [[-5.55, 0.5], [-1.75, -4.5], [1.1, -4.5], [5.75, -4.5]]) {
   cyl(plants, 0.26, 0.2, 0.45, '#a8623c', x, 0.23, z);
   ball(plants, 0.42, '#4f7a3a', x, 0.8, z);
 }
+// Thêm cửa sổ giữa tủ nước ngọt và kệ bim bim, đi cùng cây cảnh vì chỉ tiệm rộng hết cỡ mới đủ chỗ
+const win2 = win.clone();
+win2.position.x = 7.5;
+plants.add(win2);
 scene.remove(plants);
 
 // Tủ đông chỉ có trong tiệm sau khi nâng cấp. Gỡ khỏi cảnh để không bấm trúng được.
@@ -670,9 +814,9 @@ setFreezer(false);
 labels.find((l) => l.text === 'Quầy thu ngân 2').el.hidden = true;
 
 export function setShelfHints(countOf) {
-  for (const { el, text, area } of [...labels, ...extras]) {
+  for (const { el, text, area, goods } of [...labels, ...extras]) {
     if (!area) continue;
-    const n = countOf(area);
+    const n = countOf(area, goods);
     const full = n ? `${text} · xếp ${n}` : text;
     if (el.textContent !== full) el.textContent = full;
     el.classList.toggle('can-xep', n > 0);
@@ -705,7 +849,13 @@ resize();
 
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  step(Math.min(0.1, (now - last) / 1000));
+  const dt = Math.min(0.1, (now - last) / 1000);
+  if (!frozen) {
+    step(dt);
+    runCourier(dt);
+    animateStreet(dt);
+  }
+  applyDaylight(dt);
   last = now;
   render();
 });
